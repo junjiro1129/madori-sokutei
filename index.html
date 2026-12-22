@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<title>間取り測定</title>
+<style>
+:root{--ink:#1c2b3a;--sub:#5a6876;--line:#cfd6dc;--paper:#f6f8f9;--card:#fff;--act:#17507a;--mark:#d5432b;--ok:#1d7448}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #4c9ed0;outline-offset:2px}
+main{max-width:520px;margin:0 auto;padding:20px 16px calc(32px + env(safe-area-inset-bottom))}
+h1{font-size:24px;line-height:1.3;margin:4px 0 6px}
+h2{font-size:17px;margin:28px 0 8px}
+p{margin:0 0 12px}
+.sub{color:var(--sub);font-size:14px}
+.btn{display:block;width:100%;min-height:50px;padding:10px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:600}
+.btn.main{background:var(--act);border-color:var(--act);color:#fff}
+.btn+.btn{margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row label{flex:1}
+.num{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.num input{width:84px;height:44px;text-align:right;border:1px solid #98a5b0;border-radius:6px;background:#fff;padding:0 8px;font-size:17px}
+input[type=text]{width:100%;height:46px;border:1px solid #98a5b0;border-radius:6px;background:#fff;padding:0 10px;font-size:17px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--act)}
+ol{padding-left:1.4em;margin:0 0 16px}li{margin:4px 0}
+details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
+.alert{border:1px solid var(--mark);border-radius:8px;padding:12px;margin:12px 0;background:#fff}
+.hist{display:flex;border-bottom:1px solid var(--line)}
+.hist button{border:0;background:none;min-height:50px;text-align:left}
+.hist .o{flex:1}.hist .d{color:var(--sub);padding:0 8px}
+/* 測定画面 */
+#cam{position:fixed;inset:0;height:100vh;height:100dvh;background:#16202a;color:#fff;overflow:hidden;user-select:none;-webkit-user-select:none}
+#video,#demo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#demo{touch-action:none}
+#ret{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;pointer-events:none}
+#top{position:absolute;left:12px;right:132px;top:calc(12px + env(safe-area-inset-top));background:rgba(16,26,36,.8);border-radius:8px;padding:9px 12px;pointer-events:none}
+#msg{font-weight:600;font-size:15px;line-height:1.5}
+#live{font-size:14px;color:#d5e0e8;font-variant-numeric:tabular-nums}
+#map{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));width:110px;height:110px;background:rgba(255,255,255,.92);border-radius:8px;pointer-events:none}
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:stretch;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(16,26,36,.8)}
+#bar button{border:1px solid #8798a6;background:#263643;color:#fff;border-radius:8px;min-height:60px;flex:1;padding:4px;font-size:14px;font-weight:600}
+#bar #shot{flex:2;background:#fff;color:var(--ink);border-color:#fff;font-size:18px}
+#bar button:disabled{opacity:.4}
+#quit{position:absolute;right:12px;top:calc(130px + env(safe-area-inset-top));min-height:44px;padding:0 14px;border:0;border-radius:8px;background:rgba(16,26,36,.8);color:#fff;font-size:14px}
+/* 結果 */
+#plan{display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;margin:12px 0}
+.big{font-size:28px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
+.err{min-width:76px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.good{color:var(--ok)}.bad{color:#b8311b}
+</style>
+</head>
+<body>
+<main id="home">
+  <h1>間取り測定</h1>
+  <p class="sub">試作1：1部屋の形と畳数を測ります</p>
+  <div id="alert" class="alert" role="alert" hidden></div>
+  <div class="row"><label for="h">構えたスマホの床からの高さ</label><span class="num"><input id="h" type="number" inputmode="decimal" min="80" max="220"> cm</span></div>
+  <details><summary>詳細設定</summary>
+    <div class="row"><label for="arm">体の中心からスマホまで<br><span class="sub">体を回すとスマホも動くため、その分を補正します</span></label><span class="num"><input id="arm" type="number" inputmode="decimal" min="0" max="80"> cm</span></div>
+  </details>
+  <h2>測り方</h2>
+  <ol>
+    <li>部屋の中央に立ち、登録した高さにスマホを構える</li>
+    <li>足の位置を変えず、その場で体ごと回る</li>
+    <li>床の角に照準を合わせ、一周する順番で記録する</li>
+    <li>角が1つ見えない四角い部屋は、3つだけで完了する</li>
+  </ol>
+  <button class="btn main" id="start">測定を始める</button>
+  <button class="btn" id="practice">練習する（カメラなし）</button>
+  <section id="histBox" hidden><h2>測定した部屋</h2><div id="hist"></div></section>
+</main>
+
+<div id="cam" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="demo" hidden></canvas>
+  <svg id="ret" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+    <g stroke="#000" stroke-opacity=".55" stroke-width="5"><circle cx="36" cy="36" r="22"/><path d="M36 2v26M36 44v26M2 36h26M44 36h26"/></g>
+    <g id="retc" stroke="#fff" stroke-width="2.5"><circle cx="36" cy="36" r="22"/><path d="M36 2v26M36 44v26M2 36h26M44 36h26"/></g>
+    <circle cx="36" cy="36" r="2.5" fill="#d5432b"/>
+  </svg>
+  <div id="top"><div id="msg" aria-live="polite"></div><div id="live"></div></div>
+  <canvas id="map" width="330" height="330"></canvas>
+  <button id="quit">やめる</button>
+  <div id="bar"><button id="undo">1つ戻す</button><button id="shot">角を記録</button><button id="done">完了</button></div>
+</div>
+
+<main id="result" hidden>
+  <label for="name" class="sub">部屋名</label>
+  <input id="name" type="text" maxlength="20" autocomplete="off">
+  <svg id="plan" role="img" aria-label="測定した部屋の形"></svg>
+  <div class="big" id="area"></div>
+  <p class="sub" id="note"></p>
+  <div class="row"><label for="snap">455mm刻みにそろえる<br><span class="sub">マンションや2×4はオフ</span></label><input id="snap" type="checkbox"></div>
+  <div class="row"><label for="tatami">畳数が分かるとき</label><span class="num"><input id="tatami" type="number" inputmode="decimal" min="1" max="60" step="0.5"> 畳</span></div>
+  <h2>実寸と比べる</h2>
+  <p class="sub">メジャーで測った壁から壁の長さを入れると、補正前の測定値との差が出ます。</p>
+  <div id="edges"></div>
+  <p id="judge" role="status" style="margin-top:12px;font-weight:600"></p>
+  <button class="btn" id="fit">入力した実寸に縮尺を合わせる</button>
+  <button class="btn" id="unfit" hidden>縮尺を元に戻す</button>
+  <div style="height:22px"></div>
+  <button class="btn main" id="again">もう一度測る</button>
+  <button class="btn" id="json">JSONを書き出す</button>
+  <button class="btn" id="back">最初の画面へ</button>
+</main>
+
+<script>
+'use strict';
+/* ===== 計算部（画面に依存しない） ===== */
+const M=(()=>{
+  const RAD=Math.PI/180, G=0.455, WALL=0.06; // WALL: 内法→壁芯の片側分(m)
+  // 端末の向き → 背面カメラの向き（x右 y奥 z上）
+  function dir(a,b,g){
+    a*=RAD;b*=RAD;g*=RAD;
+    const sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),cb=Math.cos(b),sg=Math.sin(g),cg=Math.cos(g);
+    return [-(ca*sg+sa*sb*cg),-(sa*sg-ca*sb*cg),-(cb*cg)];
+  }
+  const down=d=>Math.asin(Math.max(-1,Math.min(1,-d[2])))/RAD;
+  function mean(ds){
+    const s=[0,0,0];ds.forEach(d=>{s[0]+=d[0];s[1]+=d[1];s[2]+=d[2]});
+    const n=Math.hypot(...s)||1;return s.map(v=>v/n);
+  }
+  function point(d,h,arm){
+    const q=Math.hypot(d[0],d[1]),L=h*q/-d[2]+arm;
+    return [d[0]/q*L,d[1]/q*L];
+  }
+  const yaw=d=>Math.atan2(d[1],d[0]);
+  const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  // 1番の角を再記録したときの向きのズレ(度)
+  const drift=(taps,close)=>close?wrap(yaw(close.d)-yaw(taps[0].d))/RAD:null;
+  function points(rec){
+    const {taps,close,h,arm}=rec, dr=drift(taps,close), use=dr!==null&&Math.abs(dr)<=20;
+    const t0=taps[0].t, T=close?Math.max(1,close.t-t0):1;
+    return taps.map(s=>{
+      const p=point(s.d,h,arm), a=use?-dr*RAD*(s.t-t0)/T:0, c=Math.cos(a),n=Math.sin(a);
+      return [p[0]*c-p[1]*n,p[0]*n+p[1]*c];
+    });
+  }
+  function addFourth(p){ // 直角に最も近い角の対角を補う
+    let best=0,bv=9;
+    for(let i=0;i<3;i++){
+      const o=p[i],a=p[(i+1)%3],b=p[(i+2)%3];
+      const u=[a[0]-o[0],a[1]-o[1]],v=[b[0]-o[0],b[1]-o[1]];
+      const c=Math.abs((u[0]*v[0]+u[1]*v[1])/(Math.hypot(...u)*Math.hypot(...v)||1));
+      if(c<bv){bv=c;best=i}
+    }
+    const o=p[best],a=p[(best+1)%3],b=p[(best+2)%3];
+    return [o,a,[a[0]+b[0]-o[0],a[1]+b[1]-o[1]],b];
+  }
+  const area2=p=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2;
+  function align(p){ // 壁の主方向を縦横に合わせる
+    let c=0,s=0;
+    p.forEach((a,i)=>{const b=p[(i+1)%p.length],x=b[0]-a[0],y=b[1]-a[1],L=Math.hypot(x,y),t=4*Math.atan2(y,x);c+=L*Math.cos(t);s+=L*Math.sin(t)});
+    const t=-Math.atan2(s,c)/4,C=Math.cos(t),S=Math.sin(t);
+    return p.map(q=>[q[0]*C-q[1]*S,q[0]*S+q[1]*C]);
+  }
+  function lines(p){ // 直角の壁線の並び {hz, v}
+    const n=p.length, hz=p.map((a,i)=>{const b=p[(i+1)%n];return Math.abs(b[0]-a[0])>=Math.abs(b[1]-a[1])});
+    let st=hz.findIndex((v,i)=>v!==hz[(i+n-1)%n]);
+    if(st<0)return null;
+    const out=[];
+    for(let k=0;k<n;){
+      const h=hz[(st+k)%n], vs=[p[(st+k)%n]];
+      while(k<n&&hz[(st+k)%n]===h){k++;vs.push(p[(st+k)%n])}
+      out.push({hz:h,v:vs.reduce((s,q)=>s+q[h?1:0],0)/vs.length});
+    }
+    return out.length>=4?out:null;
+  }
+  const verts=L=>L.map((b,i)=>{const a=L[(i+L.length-1)%L.length];return a.hz?[b.v,a.v]:[a.v,b.v]});
+  function grow(L,w){ // 外側へ w 広げる（壁芯化）
+    const p=verts(L),sg=Math.sign(area2(p));
+    return L.map((l,i)=>{const a=p[i],b=p[(i+1)%p.length];
+      return {hz:l.hz,v:l.v+w*(l.hz?-sg*Math.sign(b[0]-a[0]):sg*Math.sign(b[1]-a[1]))}});
+  }
+  function toGrid(L){
+    const m=h=>Math.min(...L.filter(l=>l.hz===h).map(l=>l.v)),mh=m(true),mv=m(false);
+    return L.map(l=>{const o=l.hz?mh:mv;return {hz:l.hz,v:Math.round((l.v-o)/G)*G}});
+  }
+  const lens=p=>p.map((a,i)=>{const b=p[(i+1)%p.length];return Math.hypot(b[0]-a[0],b[1]-a[1])});
+  function build(rec){
+    let raw=points(rec); const added=raw.length===3; if(added)raw=addFourth(raw);
+    raw=align(raw);
+    const k=rec.scale||1; raw=raw.map(p=>[p[0]*k,p[1]*k]);
+    const L=lines(raw), res={raw,added,ortho:!!L,snapped:false,drift:drift(rec.taps,rec.close)};
+    res.inner=L?verts(L):raw;
+    res.shape=res.inner;
+    if(L&&rec.snap){
+      const s=verts(toGrid(grow(L,WALL)));
+      if(lens(s).every(v=>v>0.01)){res.shape=s;res.snapped=true}
+    }
+    res.innerLen=lens(res.inner);res.len=lens(res.shape);res.m2=Math.abs(area2(res.shape));
+    return res;
+  }
+  const JO=0.91*1.82; // 910モジュールの1畳
+  function scaleForTatami(rec,n){
+    let lo=0.4,hi=2.5;
+    const f=k=>{
+      const r=build({...rec,scale:k,snap:false});
+      if(!rec.snap||!r.ortho)return Math.abs(area2(r.inner))/1.62;
+      return Math.abs(area2(verts(grow(lines(r.raw),WALL))))/JO;
+    };
+    if(f(lo)>n||f(hi)<n)return null;
+    for(let i=0;i<40;i++){const m=(lo+hi)/2;f(m)<n?lo=m:hi=m}
+    return (lo+hi)/2;
+  }
+  return {dir,down,mean,point,points,build,scaleForTatami,drift,JO,RAD};
+})();
+
+/* ===== 画面 ===== */
+const $=id=>document.getElementById(id);
+const store={
+  get(k,d){try{const v=localStorage.getItem('madori.'+k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('madori.'+k,JSON.stringify(v));return true}catch(e){return false}}
+};
+let rooms=store.get('rooms',[]), conf=store.get('conf',{h:140,arm:30});
+let cur=null, taps=[], closing=false, buf=[], demo=null, stream=null, raf=0, downT=0, lock=null, live=false;
+$('h').value=conf.h;$('arm').value=conf.arm;
+
+function show(id){['home','cam','result'].forEach(x=>$(x).hidden=x!==id);if(id!=='cam')scrollTo(0,0)}
+function warn(t){$('alert').hidden=!t;$('alert').textContent=t||''}
+function readConf(){
+  const h=+$('h').value,a=+$('arm').value;
+  if(!(h>=80&&h<=220)){warn('スマホの高さは80〜220cmで入力してください。');return false}
+  if($('arm').value===''||!(a>=0&&a<=80)){warn('体の中心からスマホまでは0〜80cmで入力してください。');return false}
+  conf={h,arm:a};store.set('conf',conf);warn('');return true;
+}
+function push(d){const t=performance.now();buf.push({t,d});while(buf.length&&t-buf[0].t>600)buf.shift()}
+function onOri(e){if(e.alpha===null||e.beta===null||e.gamma===null)return;push(M.dir(e.alpha,e.beta,e.gamma))}
+
+async function start(){
+  if(!readConf())return;
+  if(!isSecureContext||!navigator.mediaDevices){warn('カメラを使えません。httpsのアドレスをSafariで開いてください。LINEなどのアプリ内ブラウザでは動かないことがあります。');return}
+  const D=window.DeviceOrientationEvent;
+  if(!D){warn('この端末では向きのセンサーを使えません。');return}
+  $('start').disabled=true;
+  try{
+    if(D.requestPermission){
+      let r='denied';try{r=await D.requestPermission()}catch(e){}
+      if(r!=='granted'){warn('「動作と方向」へのアクセスが許可されていません。このタブを閉じて開き直し、「許可」を選んでください。');return}
+    }
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}
+    catch(e){warn('カメラを使えません。Safariのアドレス欄のメニューから、カメラを「許可」にしてください。');return}
+    $('video').srcObject=stream;$('video').play().catch(()=>{});
+    addEventListener('deviceorientation',onOri);
+    demo=null;begin();
+    setTimeout(()=>{if(live&&!demo&&!buf.length){stop();show('home');warn('向きのセンサーから値が届きません。スマホのSafariで開いているか確認してください。')}},2500);
+  }finally{$('start').disabled=false}
+}
+function practice(){
+  if(!readConf())return;
+  demo={yaw:20,pitch:-20};begin();
+}
+function begin(){
+  taps=[];closing=false;buf=[];live=true;
+  $('video').hidden=!!demo;$('demo').hidden=!demo;
+  show('cam');prompt();
+  if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{live?lock=l:l.release()}).catch(()=>{});
+  cancelAnimationFrame(raf);loop();
+}
+function stop(){
+  live=false;cancelAnimationFrame(raf);removeEventListener('deviceorientation',onOri);
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;
+  if(lock)lock.release().catch(()=>{});lock=null;
+}
+function prompt(t){
+  $('msg').textContent=t||(closing?'最後に、1番の角をもう一度記録':taps.length>=4?'次の角を記録。一周したら「完了」':`${taps.length+1}番目の角に照準を合わせて記録`);
+  $('undo').disabled=!taps.length&&!closing;
+  $('done').disabled=taps.length<3;
+  $('done').textContent=closing?'省略':'完了';
+  $('undo').textContent=closing?'戻る':'1つ戻す';
+}
+function sampleAt(t){
+  // 指が触れた瞬間のブレを避け、直前の値を平均する
+  const s=buf.filter(b=>b.t>=t-350&&b.t<=t-60);
+  const u=s.length?s:buf.slice(-1);
+  return u.length?M.mean(u.map(b=>b.d)):null;
+}
+function shot(){
+  const now=performance.now(),t=now-downT<800?downT:now,d=sampleAt(t);downT=0;
+  if(!d)return prompt('センサーの値を待っています');
+  if(M.down(d)<8)return prompt('もう少し下、床の角に向けてください');
+  const s={d,t};
+  if(closing)return finish(s);
+  taps.push(s);prompt();
+  $('retc').setAttribute('stroke','#ff8a70');setTimeout(()=>$('retc').setAttribute('stroke','#fff'),180);
+}
+function finish(close){
+  stop();
+  const t0=taps[0].t, n=rooms.length+1, z=s=>s&&{d:s.d.map(v=>+v.toFixed(6)),t:Math.round(s.t-t0)};
+  cur={id:Date.now(),name:demo?'練習の部屋':'部屋'+n,date:new Date().toISOString(),demo:!!demo,h:conf.h/100,arm:conf.arm/100,taps:taps.map(z),close:close?z(close):null,scale:1,snap:true,real:{}};
+  if(!cur.demo)rooms.unshift(cur);
+  save();openRoom(cur);
+}
+function save(){if(cur&&!cur.demo&&!store.set('rooms',rooms))$('note').textContent='この端末に保存できませんでした。JSONを書き出してください。'}
+
+function loop(){
+  if(!live)return;raf=requestAnimationFrame(loop);
+  if(demo){drawDemo();push(demoDir())}
+  const last=buf.length?buf[buf.length-1].d:null;let aim=null;
+  if(last){
+    const a=M.down(last);
+    if(a>=8){aim=M.point(last,conf.h/100,conf.arm/100);const L=Math.hypot(...aim);
+      $('live').textContent=`角まで約${L.toFixed(1)}m`+(L>5?'（遠いので誤差大）':'')}
+    else $('live').textContent='床に向けてください';
+  }else $('live').textContent='センサー準備中';
+  drawMap(aim);
+}
+function drawMap(aim){
+  const c=$('map'),x=c.getContext('2d'),W=c.width;x.clearRect(0,0,W,W);
+  const p=taps.map(s=>M.point(s.d,conf.h/100,conf.arm/100));
+  const m=Math.max(2.5,...p.concat(aim?[aim]:[]).map(q=>Math.hypot(...q))),k=W/2*.86/Math.min(m,9),P=q=>[W/2+q[0]*k,W/2-q[1]*k];
+  x.lineWidth=6;x.strokeStyle='#1c2b3a';x.beginPath();p.forEach((q,i)=>x[i?'lineTo':'moveTo'](...P(q)));x.stroke();
+  if(aim){x.setLineDash([10,10]);x.lineWidth=4;x.strokeStyle='#d5432b';x.beginPath();x.moveTo(...(p.length?P(p[p.length-1]):[W/2,W/2]));x.lineTo(...P(aim));x.stroke();x.setLineDash([])}
+  p.forEach((q,i)=>{const [a,b]=P(q);x.fillStyle='#d5432b';x.beginPath();x.arc(a,b,17,0,7);x.fill();x.fillStyle='#fff';x.font='bold 24px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(i+1,a,b+1)});
+  x.fillStyle='#17507a';x.beginPath();x.arc(W/2,W/2,8,0,7);x.fill();
+}
+
+/* 練習用の6畳間（内法 3.52×2.61m） */
+const DR=[[-1.6,-1.2],[1.92,-1.2],[1.92,1.41],[-1.6,1.41]];
+function demoDir(){const y=demo.yaw*M.RAD,p=demo.pitch*M.RAD;return [-Math.sin(y)*Math.cos(p),Math.cos(y)*Math.cos(p),Math.sin(p)]}
+function drawDemo(){
+  const c=$('demo'),r=Math.min(2,devicePixelRatio||1),W=c.width=c.clientWidth*r,H=c.height=c.clientHeight*r,x=c.getContext('2d');
+  const d=demoDir(),y=demo.yaw*M.RAD,R=[Math.cos(y),Math.sin(y),0],U=[R[1]*d[2],-R[0]*d[2],R[0]*d[1]-R[1]*d[0]],a=conf.arm/100;
+  const C=[-Math.sin(y)*a,Math.cos(y)*a,conf.h/100],f=H*.8,dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  const cv=p=>{const v=[p[0]-C[0],p[1]-C[1],p[2]-C[2]];return [dot(v,R),dot(v,U),dot(v,d)]};
+  const N=.05,poly=(ps,fill)=>{
+    const v=ps.map(cv),o=[];
+    v.forEach((p,i)=>{const q=v[(i+1)%v.length];if(p[2]>=N)o.push(p);if((p[2]>=N)!==(q[2]>=N)){const t=(N-p[2])/(q[2]-p[2]);o.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,N])}});
+    if(o.length<3)return;x.beginPath();o.forEach((p,i)=>x[i?'lineTo':'moveTo'](W/2+p[0]/p[2]*f,H/2-p[1]/p[2]*f));x.closePath();x.fillStyle=fill;x.fill();x.strokeStyle='#54616c';x.lineWidth=2*r;x.stroke();
+  };
+  x.fillStyle='#e9ecee';x.fillRect(0,0,W,H);
+  poly(DR.map(p=>[...p,0]),'#c3b58d');
+  DR.forEach((p,i)=>{const q=DR[(i+1)%4];poly([[...p,0],[...q,0],[...q,2.4],[...p,2.4]],i%2?'#dfe3e5':'#eceff0')});
+}
+let drag=null;
+$('demo').addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];$('demo').setPointerCapture(e.pointerId)});
+$('demo').addEventListener('pointermove',e=>{if(!drag||!demo)return;turn((e.clientX-drag[0])*.13,(e.clientY-drag[1])*.1);drag=[e.clientX,e.clientY]});
+['pointerup','pointercancel'].forEach(n=>$('demo').addEventListener(n,()=>drag=null));
+function turn(a,b){demo.yaw+=a;demo.pitch=Math.max(-85,Math.min(30,demo.pitch+b))}
+addEventListener('keydown',e=>{if(!live||!demo)return;const k={ArrowLeft:[1,0],ArrowRight:[-1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(k){turn(...k);e.preventDefault()}});
+
+/* 結果画面 */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const letter=i=>String.fromCharCode(65+i);
+let res=null;
+function openRoom(r){cur=r;$('name').value=r.name;$('snap').checked=r.snap;$('tatami').value='';render(true);show('result')}
+function render(edges){
+  res=M.build(cur);drawPlan();
+  const jo=res.m2/(res.snapped?M.JO:1.62);
+  $('area').textContent=`約${jo.toFixed(1)}畳　${res.m2.toFixed(2)}㎡`;
+  const n=[];
+  n.push(res.snapped?`壁芯の面積です。広告表示の1.62㎡換算では${(res.m2/1.62).toFixed(1)}畳。`:'壁の内側の面積を、1畳1.62㎡で換算しています。');
+  if(!res.ortho)n.push('角の並びから直角の部屋にできなかったため、補正していません。角を一周の順番で測り直してください。');
+  else if(cur.snap&&!res.snapped)n.push('細かい凹凸があるため、455mm刻みにはそろえていません。');
+  if(res.added)n.push('見えない角を1つ補いました。');
+  if(res.drift!==null)n.push(Math.abs(res.drift)>20?`1番の角の再記録が${Math.abs(res.drift).toFixed(0)}度ずれています。別の角を狙った可能性があるため、補正していません。`:`一周後の向きのズレ：${Math.abs(res.drift).toFixed(1)}度（補正済み）。`);
+  if(cur.scale!==1)n.push(`縮尺を${cur.scale.toFixed(3)}倍に調整中。`);
+  $('note').textContent=n.join(' ');
+  $('unfit').hidden=cur.scale===1;
+  if(edges)drawEdges();judge();
+}
+function drawPlan(){
+  const p=res.shape,xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const W=360,pad=52,k=Math.min((W-pad*2)/(x1-x0),260/(y1-y0)),H=(y1-y0)*k+pad*2,ox=(W-(x1-x0)*k)/2;
+  const P=q=>[ox+(q[0]-x0)*k,H-pad-(q[1]-y0)*k],pts=a=>a.map(q=>P(q).map(v=>v.toFixed(1)).join()).join(' ');
+  // 記録した点は図形の中心に合わせて重ねる
+  const mid=a=>{const X=a.map(q=>q[0]),Y=a.map(q=>q[1]);return [(Math.min(...X)+Math.max(...X))/2,(Math.min(...Y)+Math.max(...Y))/2]};
+  const a=mid(res.inner),b=mid(p),raw=res.raw.map(q=>[q[0]-a[0]+b[0],q[1]-a[1]+b[1]]);
+  const sg=p.reduce((s,q,i)=>{const r=p[(i+1)%p.length];return s+q[0]*r[1]-r[0]*q[1]},0)>0?1:-1;
+  let s=`<polygon points="${pts(p)}" fill="#fbf8ee" stroke="#1c2b3a" stroke-width="6" stroke-linejoin="miter"/>`;
+  s+=`<polygon points="${pts(raw)}" fill="none" stroke="#d5432b" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+  raw.forEach(q=>{const [x,y]=P(q);s+=`<circle cx="${x}" cy="${y}" r="3.5" fill="#d5432b"/>`});
+  p.forEach((q,i)=>{
+    const r=p[(i+1)%p.length],[ax,ay]=P(q),[bx,by]=P(r),L=Math.hypot(bx-ax,by-ay)||1;
+    const nx=-(by-ay)/L*sg,ny=(bx-ax)/L*sg,o=L<80?12:20,x=(ax+bx)/2+nx*o,y=(ay+by)/2+ny*o;
+    let t=Math.atan2(by-ay,bx-ax)*180/Math.PI;if(t>90.01)t-=180;if(t<=-89.99)t+=180;if(t>89.9)t=-90;
+    s+=`<text x="${x}" y="${y}" transform="rotate(${t.toFixed(1)} ${x} ${y})" text-anchor="middle" dominant-baseline="central" font-size="${L<80?11:13}" fill="#1c2b3a">${letter(i)} ${Math.round(res.len[i]*1000).toLocaleString()}</text>`;
+  });
+  s+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="600" fill="#1c2b3a">${esc(cur.name)}</text>`;
+  $('plan').setAttribute('viewBox',`0 0 ${W} ${H.toFixed(1)}`);$('plan').innerHTML=s;
+}
+const shown=()=>res.inner.length===4&&res.ortho?[0,1]:res.inner.map((_,i)=>i);
+function drawEdges(){
+  $('edges').innerHTML=shown().map(i=>`<div class="row"><label for="e${i}">${letter(i)}　測定 <span id="m${i}"></span>cm</label><span class="num"><input id="e${i}" data-i="${i}" type="number" inputmode="decimal" min="1" aria-label="${letter(i)}の実寸" value="${esc(cur.real[i]??'')}"> cm</span><span class="err" id="r${i}"></span></div>`).join('');
+}
+function judge(){
+  let mx=-1,cnt=0;const L=shown();
+  L.forEach(i=>{
+    const m=res.innerLen[i]*100,v=+cur.real[i],r=$('r'+i);$('m'+i).textContent=m.toFixed(0);
+    if(!(v>0)){r.textContent='';return}
+    const e=m-v;cnt++;mx=Math.max(mx,Math.abs(e));r.textContent=(e>=0?'+':'−')+Math.abs(e).toFixed(0)+'cm';r.className='err '+(Math.abs(e)<=20?'good':'bad');
+  });
+  const j=$('judge');j.className='';
+  if(!cnt)j.textContent='';
+  else if(cnt<L.length)j.textContent=`残り${L.length-cnt}辺を入れると判定します。`;
+  else{j.textContent=`最大誤差${mx.toFixed(0)}cm：目標の20cm${mx<=20?'以内です':'を超えています'}`+(cur.scale!==1?'（縮尺調整後）':'');j.className=mx<=20?'good':'bad'}
+  $('fit').disabled=!cnt;$('fit').style.opacity=cnt?1:.5;
+}
+function drawHist(){
+  $('histBox').hidden=!rooms.length;
+  $('hist').innerHTML=rooms.map((r,i)=>`<div class="hist"><button class="o" data-o="${i}">${esc(r.name)}<br><span class="sub">${new Date(r.date).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></button><button class="d" data-d="${i}" aria-label="${esc(r.name)}を削除">削除</button></div>`).join('');
+}
+function exportJson(){
+  const mm=a=>a.map(q=>q.map(v=>Math.round(v*1000)+0)),x0=Math.min(...res.shape.map(q=>q[0])),y1=Math.max(...res.shape.map(q=>q[1]));
+  const f=a=>mm(a.map(q=>[q[0]-x0,y1-q[1]])); // 左上原点・y下向き（エディタと同じ向き）
+  return {format:'madori-sokutei',version:1,unit:'mm',rooms:[{id:cur.id,name:cur.name,floor:1,basis:res.snapped?'wall-center':'inner',corners:f(res.shape),areaM2:+res.m2.toFixed(2),openings:[],links:[],measured:{date:cur.date,heightM:cur.h,armM:cur.arm,scale:cur.scale,driftDeg:res.drift,innerLengths:res.innerLen.map(v=>Math.round(v*1000)),realLengthsCm:cur.real,taps:cur.taps,close:cur.close}}]};
+}
+
+$('start').onclick=start;$('practice').onclick=practice;
+$('shot').addEventListener('pointerdown',()=>downT=performance.now());
+$('shot').onclick=shot;
+$('undo').onclick=()=>{closing?closing=false:taps.pop();prompt()};
+$('done').onclick=()=>{if(closing)return finish(null);closing=true;prompt()};
+$('quit').onclick=()=>{stop();show('home')};
+$('name').oninput=e=>{cur.name=e.target.value||'部屋';drawPlan();save()};
+$('snap').onchange=e=>{cur.snap=e.target.checked;render();save()};
+$('tatami').onchange=e=>{const n=+e.target.value;if(!(n>0))return;const k=M.scaleForTatami(cur,n);
+  if(!k){$('note').textContent='測定した形と畳数が離れすぎています。畳数か測定を確認してください。';return}cur.scale=k;render();save()};
+$('edges').oninput=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(+e.target.value>0)cur.real[i]=+e.target.value;else delete cur.real[i];judge();save()};
+$('fit').onclick=()=>{let a=0,b=0;shown().forEach(i=>{const v=+cur.real[i];if(v>0){a+=v/100;b+=res.innerLen[i]}});if(!a)return;cur.scale*=a/b;render();save()};
+$('unfit').onclick=()=>{cur.scale=1;$('tatami').value='';render();save()};
+$('again').onclick=()=>cur.demo?practice():start().then(()=>{if(!live){show('home')}});
+$('back').onclick=()=>{drawHist();show('home')};
+$('json').onclick=async()=>{
+  const name=`madori-${new Date(cur.date).toISOString().slice(0,10)}-${cur.id}.json`,file=new File([JSON.stringify(exportJson(),null,1)],name,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+  const u=URL.createObjectURL(file),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);
+};
+$('hist').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.o)return openRoom(rooms[b.dataset.o]);
+  const r=rooms[b.dataset.d];if(confirm(`「${r.name}」を削除しますか？`)){rooms.splice(b.dataset.d,1);store.set('rooms',rooms);drawHist()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&live&&!demo){stop();drawHist();show('home');warn('画面を離れたため測定を中止しました。もう一度測ってください。')}});
+drawHist();
+</script>
+</body>
+</html>
