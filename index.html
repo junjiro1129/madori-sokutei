@@ -53,12 +53,18 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 .big{font-size:28px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
 .err{min-width:76px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .good{color:var(--ok)}.bad{color:#b8311b}
+#plan .h{touch-action:none;cursor:grab}
+#plan text{pointer-events:none;user-select:none;-webkit-user-select:none}
+#tool{min-height:104px}
+#tool p{margin:0 0 8px;font-size:15px}
+.btns{display:flex;gap:8px}.btns .btn{margin:0;min-height:46px;padding:6px;font-size:15px}
+.btns .btn:disabled{opacity:.45}
 </style>
 </head>
 <body>
 <main id="home">
   <h1>間取り測定</h1>
-  <p class="sub">試作1：1部屋の形と畳数を測ります</p>
+  <p class="sub">試作2：1部屋を測り、指で形を直します</p>
   <div id="alert" class="alert" role="alert" hidden></div>
   <div class="row"><label for="h">構えたスマホの床からの高さ</label><span class="num"><input id="h" type="number" inputmode="decimal" min="80" max="220"> cm</span></div>
   <details><summary>詳細設定</summary>
@@ -94,16 +100,25 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
   <label for="name" class="sub">部屋名</label>
   <input id="name" type="text" maxlength="20" autocomplete="off">
   <svg id="plan" role="img" aria-label="測定した部屋の形"></svg>
+  <div id="tool">
+    <p id="hint" role="status"></p>
+    <div class="row" id="lenRow" style="padding:0 0 8px;border:0" hidden><label for="len" id="lenLab"></label><span class="num"><input id="len" type="number" inputmode="numeric" min="50" max="30000"> mm</span></div>
+    <div class="btns" id="acts" hidden><button class="btn" id="addN"></button><button class="btn" id="delN">凹凸をなくす</button></div>
+  </div>
+  <div class="btns" style="margin:4px 0 16px"><button class="btn" id="undoE">1つ戻す</button><button class="btn" id="reset">測定結果に戻す</button></div>
   <div class="big" id="area"></div>
   <p class="sub" id="note"></p>
   <div class="row"><label for="snap">455mm刻みにそろえる<br><span class="sub">マンションや2×4はオフ</span></label><input id="snap" type="checkbox"></div>
+  <div class="row"><label for="dots">測った点を表示</label><input id="dots" type="checkbox" checked></div>
+  <div id="measure">
   <div class="row"><label for="tatami">畳数が分かるとき</label><span class="num"><input id="tatami" type="number" inputmode="decimal" min="1" max="60" step="0.5"> 畳</span></div>
-  <h2>実寸と比べる</h2>
+  <details><summary>実寸と比べる</summary>
   <p class="sub">メジャーで測った壁から壁の長さを入れると、補正前の測定値との差が出ます。</p>
   <div id="edges"></div>
   <p id="judge" role="status" style="margin-top:12px;font-weight:600"></p>
   <button class="btn" id="fit">入力した実寸に縮尺を合わせる</button>
   <button class="btn" id="unfit" hidden>縮尺を元に戻す</button>
+  </details></div>
   <div style="height:22px"></div>
   <button class="btn main" id="again">もう一度測る</button>
   <button class="btn" id="json">JSONを書き出す</button>
@@ -182,18 +197,51 @@ const M=(()=>{
     const m=h=>Math.min(...L.filter(l=>l.hz===h).map(l=>l.v)),mh=m(true),mv=m(false);
     return L.map(l=>{const o=l.hz?mh:mv;return {hz:l.hz,v:Math.round((l.v-o)/G)*G}});
   }
+  const box=p=>{const X=p.map(q=>q[0]),Y=p.map(q=>q[1]);return [{hz:true,v:Math.min(...Y)},{hz:false,v:Math.max(...X)},{hz:true,v:Math.max(...Y)},{hz:false,v:Math.min(...X)}]};
+  function tidy(L){ // 長さ0になった壁を消し、一直線の壁をつなぐ
+    L=L.map(l=>({...l}));
+    for(let go=true;go&&L.length>4;){
+      go=false;const e=lens(verts(L));
+      for(let i=0;i<L.length;i++)if(e[i]<0.005){const j=(i+1)%L.length;L=L.filter((_,k)=>k!==i&&k!==j);go=true;break}
+    }
+    return L;
+  }
+  function simple(L){ // 壁同士が交差・接触していないか
+    const p=verts(L),n=p.length,b=p.map((a,i)=>{const c=p[(i+1)%n];return [Math.min(a[0],c[0]),Math.max(a[0],c[0]),Math.min(a[1],c[1]),Math.max(a[1],c[1])]}),E=.001;
+    if(lens(p).some(v=>v<0.045))return false;
+    for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(i===0&&j===n-1)continue;const u=b[i],w=b[j];
+      if(u[0]<=w[1]+E&&w[0]<=u[1]+E&&u[2]<=w[3]+E&&w[2]<=u[3]+E)return false}
+    return true;
+  }
+  // 角 i（壁 i-1 と壁 i の間）を a×b だけ欠く
+  function cutCorner(L,i,g){
+    const n=L.length,p=verts(L),q=p[i],a=p[(i+n-1)%n],b=p[(i+1)%n],A=L[(i+n-1)%n],B=L[i];
+    const ax=B.hz?1:0,bx=A.hz?1:0,out=L.slice();
+    const add=[{hz:B.hz,v:q[ax]+Math.sign(a[ax]-q[ax])*g},{hz:A.hz,v:q[bx]+Math.sign(b[bx]-q[bx])*g}];
+    out.splice(i,0,...add);return out;
+  }
+  // 壁 i の中央に幅 w・奥行 d のへこみを付ける
+  function notch(L,i,w,d){
+    const p=verts(L),a=p[i],b=p[(i+1)%p.length],l=L[i],t=l.hz?0:1,dir=Math.sign(b[t]-a[t]),m=(a[t]+b[t])/2,sg=Math.sign(area2(p));
+    const s1=a[t]+dir*Math.round((Math.abs(b[t]-a[t])-w)/2/G)*G, inn=l.hz?sg*dir:-sg*dir,out=L.slice();
+    const st=Math.abs(b[t]-a[t])>w+G?s1:m-dir*w/2;
+    out.splice(i,1,{...l},{hz:!l.hz,v:st},{hz:l.hz,v:l.v+inn*d},{hz:!l.hz,v:st+dir*w},{...l});return out;
+  }
   const lens=p=>p.map((a,i)=>{const b=p[(i+1)%p.length];return Math.hypot(b[0]-a[0],b[1]-a[1])});
   function build(rec){
     let raw=points(rec); const added=raw.length===3; if(added)raw=addFourth(raw);
     raw=align(raw);
     const k=rec.scale||1; raw=raw.map(p=>[p[0]*k,p[1]*k]);
-    const L=lines(raw), res={raw,added,ortho:!!L,snapped:false,drift:drift(rec.taps,rec.close)};
-    res.inner=L?verts(L):raw;
-    res.shape=res.inner;
-    if(L&&rec.snap){
-      const s=verts(toGrid(grow(L,WALL)));
-      if(lens(s).every(v=>v>0.01)){res.shape=s;res.snapped=true}
+    let L=lines(raw);const crossed=!L||!simple(L);if(crossed)L=box(raw);
+    const mid=a=>{const b=box(a);return [(b[1].v+b[3].v)/2,(b[0].v+b[2].v)/2]};
+    const res={raw,added,crossed,snapped:false,drift:drift(rec.taps,rec.close),inL:L,L,inner:verts(L)};
+    if(rec.snap||rec.edit&&rec.edit.wall){
+      const s=toGrid(grow(L,WALL));
+      if(lens(verts(s)).every(v=>v>0.01)){res.L=s;res.snapped=true}
     }
+    const a=mid(res.inner),b=mid(verts(res.L));res.off=[b[0]-a[0],b[1]-a[1]];
+    if(rec.edit){res.L=rec.edit.L;res.snapped=rec.edit.wall;res.off=rec.edit.off}
+    res.shape=verts(res.L);
     res.innerLen=lens(res.inner);res.len=lens(res.shape);res.m2=Math.abs(area2(res.shape));
     return res;
   }
@@ -201,15 +249,15 @@ const M=(()=>{
   function scaleForTatami(rec,n){
     let lo=0.4,hi=2.5;
     const f=k=>{
-      const r=build({...rec,scale:k,snap:false});
-      if(!rec.snap||!r.ortho)return Math.abs(area2(r.inner))/1.62;
-      return Math.abs(area2(verts(grow(lines(r.raw),WALL))))/JO;
+      const r=build({...rec,scale:k,snap:false,edit:null});
+      if(!rec.snap)return Math.abs(area2(r.inner))/1.62;
+      return Math.abs(area2(verts(grow(r.inL,WALL))))/JO;
     };
     if(f(lo)>n||f(hi)<n)return null;
     for(let i=0;i<40;i++){const m=(lo+hi)/2;f(m)<n?lo=m:hi=m}
     return (lo+hi)/2;
   }
-  return {dir,down,mean,point,points,build,scaleForTatami,drift,JO,RAD};
+  return {dir,down,mean,point,points,build,scaleForTatami,drift,JO,RAD,G,verts,lens,area2,tidy,simple,cutCorner,notch};
 })();
 
 /* ===== 画面 ===== */
@@ -348,44 +396,134 @@ addEventListener('keydown',e=>{if(!live||!demo)return;const k={ArrowLeft:[1,0],A
 /* 結果画面 */
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const letter=i=>String.fromCharCode(65+i);
-let res=null;
-function openRoom(r){cur=r;$('name').value=r.name;$('snap').checked=r.snap;$('tatami').value='';render(true);show('result')}
+let res=null, sel=null, past=[], view=null;
+function openRoom(r){cur=r;sel=null;past=[];$('name').value=r.name;$('snap').checked=r.snap;$('tatami').value='';render(true);show('result')}
 function render(edges){
   res=M.build(cur);drawPlan();
   const jo=res.m2/(res.snapped?M.JO:1.62);
   $('area').textContent=`約${jo.toFixed(1)}畳　${res.m2.toFixed(2)}㎡`;
   const n=[];
   n.push(res.snapped?`壁芯の面積です。広告表示の1.62㎡換算では${(res.m2/1.62).toFixed(1)}畳。`:'壁の内側の面積を、1畳1.62㎡で換算しています。');
-  if(!res.ortho)n.push('角の並びから直角の部屋にできなかったため、補正していません。角を一周の順番で測り直してください。');
-  else if(cur.snap&&!res.snapped)n.push('細かい凹凸があるため、455mm刻みにはそろえていません。');
-  if(res.added)n.push('見えない角を1つ補いました。');
-  if(res.drift!==null)n.push(Math.abs(res.drift)>20?`1番の角の再記録が${Math.abs(res.drift).toFixed(0)}度ずれています。別の角を狙った可能性があるため、補正していません。`:`一周後の向きのズレ：${Math.abs(res.drift).toFixed(1)}度（補正済み）。`);
+  if(cur.edit)n.push('指で直した図です。');
+  else{
+    if(res.crossed)n.push('測った線が交差していたため、四角で表示しています。点を目安に直してください。');
+    else if(cur.snap&&!res.snapped)n.push('細かい凹凸があるため、455mm刻みにはそろえていません。');
+    if(res.added)n.push('見えない角を1つ補いました。');
+    if(res.drift!==null&&Math.abs(res.drift)>20)n.push('1番の角の再記録が大きくずれているため、向きの補正はしていません。');
+  }
   if(cur.scale!==1)n.push(`縮尺を${cur.scale.toFixed(3)}倍に調整中。`);
   $('note').textContent=n.join(' ');
+  $('measure').hidden=!!cur.edit;$('reset').disabled=!cur.edit;$('undoE').disabled=!past.length;
+  drawTool();
   $('unfit').hidden=cur.scale===1;
   if(edges)drawEdges();judge();
 }
-function drawPlan(){
+function fitView(){
   const p=res.shape,xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  const W=360,pad=52,k=Math.min((W-pad*2)/(x1-x0),260/(y1-y0)),H=(y1-y0)*k+pad*2,ox=(W-(x1-x0)*k)/2;
-  const P=q=>[ox+(q[0]-x0)*k,H-pad-(q[1]-y0)*k],pts=a=>a.map(q=>P(q).map(v=>v.toFixed(1)).join()).join(' ');
-  // 記録した点は図形の中心に合わせて重ねる
-  const mid=a=>{const X=a.map(q=>q[0]),Y=a.map(q=>q[1]);return [(Math.min(...X)+Math.max(...X))/2,(Math.min(...Y)+Math.max(...Y))/2]};
-  const a=mid(res.inner),b=mid(p),raw=res.raw.map(q=>[q[0]-a[0]+b[0],q[1]-a[1]+b[1]]);
-  const sg=p.reduce((s,q,i)=>{const r=p[(i+1)%p.length];return s+q[0]*r[1]-r[0]*q[1]},0)>0?1:-1;
-  let s=`<polygon points="${pts(p)}" fill="#fbf8ee" stroke="#1c2b3a" stroke-width="6" stroke-linejoin="miter"/>`;
-  s+=`<polygon points="${pts(raw)}" fill="none" stroke="#d5432b" stroke-width="1.2" stroke-dasharray="4 4"/>`;
-  raw.forEach(q=>{const [x,y]=P(q);s+=`<circle cx="${x}" cy="${y}" r="3.5" fill="#d5432b"/>`});
-  p.forEach((q,i)=>{
-    const r=p[(i+1)%p.length],[ax,ay]=P(q),[bx,by]=P(r),L=Math.hypot(bx-ax,by-ay)||1;
-    const nx=-(by-ay)/L*sg,ny=(bx-ax)/L*sg,o=L<80?12:20,x=(ax+bx)/2+nx*o,y=(ay+by)/2+ny*o;
-    let t=Math.atan2(by-ay,bx-ax)*180/Math.PI;if(t>90.01)t-=180;if(t<=-89.99)t+=180;if(t>89.9)t=-90;
-    s+=`<text x="${x}" y="${y}" transform="rotate(${t.toFixed(1)} ${x} ${y})" text-anchor="middle" dominant-baseline="central" font-size="${L<80?11:13}" fill="#1c2b3a">${letter(i)} ${Math.round(res.len[i]*1000).toLocaleString()}</text>`;
-  });
-  s+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="600" fill="#1c2b3a">${esc(cur.name)}</text>`;
-  $('plan').setAttribute('viewBox',`0 0 ${W} ${H.toFixed(1)}`);$('plan').innerHTML=s;
+  const W=360,pad=52,k=Math.min((W-pad*2)/(x1-x0),270/(y1-y0)),H=(y1-y0)*k+pad*2;
+  view={W,H,k,x:(W-(x1-x0)*k)/2-x0*k,y:H-pad+y0*k};
+  $('plan').setAttribute('viewBox',`0 0 ${W} ${H.toFixed(1)}`);
 }
-const shown=()=>res.inner.length===4&&res.ortho?[0,1]:res.inner.map((_,i)=>i);
+const PT=q=>[view.x+q[0]*view.k,view.y-q[1]*view.k];
+function drawPlan(){fitView();$('plan').innerHTML='<g id="art"></g><g id="hit"></g>';drawArt();drawHit()}
+function drawArt(){
+  const p=res.shape,n=p.length,pts=a=>a.map(q=>PT(q).map(v=>v.toFixed(1)).join()).join(' '),sg=M.area2(p)>0?1:-1;
+  let s=`<polygon points="${pts(p)}" fill="#fbf8ee" stroke="#1c2b3a" stroke-width="6" stroke-linejoin="miter"/>`;
+  if($('dots').checked){
+    const raw=res.raw.map(q=>[q[0]+res.off[0],q[1]+res.off[1]]);
+    s+=`<polygon points="${pts(raw)}" fill="none" stroke="#d5432b" stroke-opacity=".6" stroke-width="1" stroke-dasharray="4 4"/>`;
+    raw.forEach(q=>{const [x,y]=PT(q);s+=`<circle cx="${x}" cy="${y}" r="3.5" fill="#d5432b"/>`});
+  }
+  const q=p.map(PT),reflex=i=>{const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];return ((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]))*sg<0};
+  if(sel&&sel.t==='w'){const a=q[sel.i],b=q[(sel.i+1)%n];s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#2f86c0" stroke-width="8"/>`}
+  q.forEach(([ax,ay],i)=>{
+    const [bx,by]=q[(i+1)%n],L=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/L,uy=(by-ay)/L,nx=-uy*sg,ny=ux*sg;
+    const small=L<80,o=small?13:20,sh=small?(reflex(i)?9:0)-(reflex((i+1)%n)?9:0):0,x=(ax+bx)/2+nx*o+ux*sh,y=(ay+by)/2+ny*o+uy*sh;
+    if(L<22)return;
+    s+=`<text x="${x}" y="${y}" ${Math.abs(uy)>Math.abs(ux)?`transform="rotate(-90 ${x} ${y})"`:''} text-anchor="middle" dominant-baseline="central" font-size="${small?10.5:13}" fill="#1c2b3a">${letter(i)} ${Math.round(res.len[i]*1000).toLocaleString()}</text>`;
+  });
+  q.forEach(([x,y],i)=>{const on=sel&&sel.t==='c'&&sel.i===i;s+=`<circle cx="${x}" cy="${y}" r="${on?9:6}" fill="${on?'#2f86c0':'#fff'}" stroke="#17507a" stroke-width="2.5"/>`});
+  s+=`<text x="${view.W/2}" y="${view.H/2}" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="600" fill="#1c2b3a">${esc(cur.name)}</text>`;
+  $('art').innerHTML=s;
+}
+function drawHit(){ // 指で触る範囲。ドラッグ中は作り直さない
+  const q=res.shape.map(PT),n=q.length,d=i=>Math.hypot(q[(i+1)%n][0]-q[i][0],q[(i+1)%n][1]-q[i][1]);
+  $('hit').innerHTML=q.map((a,i)=>{const b=q[(i+1)%n];return `<line class="h" data-t="w" data-i="${i}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#000" stroke-opacity="0" stroke-width="36" pointer-events="stroke"/>`}).join('')
+   +q.map((a,i)=>`<circle class="h" data-t="c" data-i="${i}" cx="${a[0]}" cy="${a[1]}" r="${Math.max(9,Math.min(22,d(i)*.32,d((i+n-1)%n)*.32)).toFixed(1)}" fill="#000" fill-opacity="0" pointer-events="all"/>`).join('');
+}
+function drawTool(t){
+  const w=sel&&sel.t==='w',c=sel&&sel.t==='c';
+  $('hint').textContent=t||(w?'青い壁を選択中。指で動かすか、長さを入れます。':c?'角を選択中。指で動かせます。':'壁や角を指で動かして直せます。タップすると、長さの入力や凹凸の追加ができます。');
+  $('lenRow').hidden=!w;$('acts').hidden=!sel;$('delN').hidden=!w;
+  if(w){$('lenLab').textContent=letter(sel.i)+'の長さ';$('len').value=Math.round(res.len[sel.i]*1000);$('delN').disabled=res.L.length<=4}
+  $('addN').textContent=w?'凹凸を付ける':'角を欠く';
+}
+/* 指での修正 */
+const copy=L=>L.map(l=>({...l}));
+const valid=(L,base)=>M.simple(L)&&M.area2(M.verts(L))*M.area2(M.verts(base))>0; // 交差も裏返りもない
+const mkEdit=L=>({L,wall:res.snapped,off:res.off});
+function commit(L,keep){ // L:新しい壁の並び
+  const e=mkEdit(L);past.push(cur.edit||null);if(past.length>50)past.shift();
+  cur.edit=e;sel=keep||null;render();save();
+}
+function tryEdit(list,msg,keep){
+  for(const L0 of list){const L=M.tidy(L0);if(valid(L,res.L))return commit(L,L.length===L0.length?keep:null)}
+  drawTool(msg);
+}
+let grab=null;
+const toM=(e,f)=>[e.clientX*f,-e.clientY*f];
+function keepInView(){ // はみ出す分だけ引いて表示（枠の大きさは変えない）
+  const q=res.shape.map(PT),X=q.map(a=>a[0]),Y=q.map(a=>a[1]),x0=Math.min(0,Math.min(...X)-36),y0=Math.min(0,Math.min(...Y)-36),x1=Math.max(view.W,Math.max(...X)+36),y1=Math.max(view.H,Math.max(...Y)+36);
+  $('plan').setAttribute('viewBox',[x0,y0,x1-x0,y1-y0].map(v=>v.toFixed(1)).join(' '));
+}
+$('plan').addEventListener('touchstart',e=>{if(e.target.closest('.h'))e.preventDefault()},{passive:false});
+$('plan').addEventListener('pointerdown',e=>{
+  const h=e.target.closest('.h');if(grab)return;
+  if(document.activeElement===$('len'))$('len').blur();
+  if(!h){if(sel){sel=null;drawArt();drawTool()}return}
+  const b=$('plan').getBoundingClientRect(),f=view.W/b.width/view.k;$('plan').style.height=b.height+'px';
+  grab={id:e.pointerId,f,t:h.dataset.t,i:+h.dataset.i,p:toM(e,f),cx:e.clientX,cy:e.clientY,L:copy(res.L),now:null,moved:false};
+  try{$('plan').setPointerCapture(e.pointerId)}catch(_){}
+  sel={t:grab.t,i:grab.i};drawArt();drawTool();
+});
+$('plan').addEventListener('pointermove',e=>{
+  const g=grab;if(!g||e.pointerId!==g.id)return;
+  if(!g.moved&&Math.hypot(e.clientX-g.cx,e.clientY-g.cy)<6)return;
+  g.moved=true;const q=toM(e,g.f),d=[q[0]-g.p[0],q[1]-g.p[1]],n=g.L.length,step=cur.snap?M.G:0.05;
+  const L=copy(g.L);
+  for(const i of g.t==='w'?[g.i]:[(g.i+n-1)%n,g.i]){
+    const l=g.L[i],m=d[l.hz?1:0],want=l.v+m;let v=l.v+Math.round(m/step)*step,b=step*.35;
+    g.L.forEach((o,j)=>{if(j!==i&&o.hz===l.hz&&Math.abs(o.v-want)<b){b=Math.abs(o.v-want);v=o.v}}); // ほかの壁の線に吸い付く
+    const old=L[i].v;L[i].v=v;
+    if(!valid(M.tidy(L),g.L))L[i].v=g.now?g.now[i].v:old;
+  }
+  if(!valid(M.tidy(L),g.L))return;
+  g.now=L;res.L=L;res.shape=M.verts(L);res.len=M.lens(res.shape);drawArt();keepInView();
+  const s=g.t==='w'?[(g.i+n-1)%n,(g.i+1)%n]:[(g.i+n-1)%n,g.i];
+  $('hint').textContent=s.map(i=>`${letter(i)} ${Math.round(res.len[i]*1000).toLocaleString()}mm`).join('　');
+});
+function drop(e){
+  const g=grab;if(!g||e.pointerId!==g.id)return;grab=null;$('plan').style.height='';
+  const same=!g.now||g.now.every((l,i)=>Math.abs(l.v-g.L[i].v)<1e-6);
+  if(same){render();return}
+  const L=M.tidy(g.now);commit(L,L.length===g.L.length?{t:g.t,i:g.i}:null);
+}
+$('plan').addEventListener('pointerup',drop);$('plan').addEventListener('pointercancel',drop);
+$('len').onchange=e=>{
+  const mm=+e.target.value;if(!sel||sel.t!=='w')return;if(!(mm>=50&&mm<=30000))return drawTool('長さは50〜30,000mmで入力してください。');
+  const L=copy(res.L),i=sel.i,n=L.length,p=res.shape,a=p[i],b=p[(i+1)%n],t=L[i].hz?0:1;
+  L[(i+1)%n].v=a[t]+Math.sign(b[t]-a[t])*mm/1000;tryEdit([L],'その長さにすると、ほかの壁とぶつかります。',sel);
+};
+$('addN').onclick=()=>{if(!sel)return;const i=sel.i,G=M.G,L=copy(res.L);
+  if(sel.t==='c')tryEdit([2*G,G,G/2].map(g=>M.cutCorner(L,i,g)),'壁が短いため、角を欠けません。',null);
+  else tryEdit([[2,2],[2,1],[1,1],[.5,.5]].map(([w,d])=>M.notch(L,i,w*G,d*G)),'壁が短いため、凹凸を付けられません。',null)};
+$('delN').onclick=()=>{if(!sel)return;const L=res.L,n=L.length,i=sel.i;
+  const c=[(i+n-2)%n,(i+2)%n].sort((a,b)=>Math.abs(L[a].v-L[i].v)-Math.abs(L[b].v-L[i].v));
+  tryEdit(c.map(j=>{const m=copy(L);m[i].v=L[j].v;return m}),'この壁はなくせません。隣の壁を選んでください。',null)};
+$('undoE').onclick=()=>{if(!past.length)return;cur.edit=past.pop();sel=null;render(true);save()};
+$('reset').onclick=()=>{past.push(cur.edit||null);cur.edit=null;sel=null;render(true);save()};
+$('dots').onchange=()=>drawArt();
+const shown=()=>res.inner.length===4?[0,1]:res.inner.map((_,i)=>i);
 function drawEdges(){
   $('edges').innerHTML=shown().map(i=>`<div class="row"><label for="e${i}">${letter(i)}　測定 <span id="m${i}"></span>cm</label><span class="num"><input id="e${i}" data-i="${i}" type="number" inputmode="decimal" min="1" aria-label="${letter(i)}の実寸" value="${esc(cur.real[i]??'')}"> cm</span><span class="err" id="r${i}"></span></div>`).join('');
 }
@@ -409,7 +547,7 @@ function drawHist(){
 function exportJson(){
   const mm=a=>a.map(q=>q.map(v=>Math.round(v*1000)+0)),x0=Math.min(...res.shape.map(q=>q[0])),y1=Math.max(...res.shape.map(q=>q[1]));
   const f=a=>mm(a.map(q=>[q[0]-x0,y1-q[1]])); // 左上原点・y下向き（エディタと同じ向き）
-  return {format:'madori-sokutei',version:1,unit:'mm',rooms:[{id:cur.id,name:cur.name,floor:1,basis:res.snapped?'wall-center':'inner',corners:f(res.shape),areaM2:+res.m2.toFixed(2),openings:[],links:[],measured:{date:cur.date,heightM:cur.h,armM:cur.arm,scale:cur.scale,driftDeg:res.drift,innerLengths:res.innerLen.map(v=>Math.round(v*1000)),realLengthsCm:cur.real,taps:cur.taps,close:cur.close}}]};
+  return {format:'madori-sokutei',version:1,unit:'mm',rooms:[{id:cur.id,name:cur.name,floor:1,basis:res.snapped?'wall-center':'inner',edited:!!cur.edit,corners:f(res.shape),areaM2:+res.m2.toFixed(2),openings:[],links:[],measured:{date:cur.date,heightM:cur.h,armM:cur.arm,scale:cur.scale,driftDeg:res.drift,innerLengths:res.innerLen.map(v=>Math.round(v*1000)),realLengthsCm:cur.real,taps:cur.taps,close:cur.close}}]};
 }
 
 $('start').onclick=start;$('practice').onclick=practice;
@@ -418,10 +556,10 @@ $('shot').onclick=shot;
 $('undo').onclick=()=>{closing?closing=false:taps.pop();prompt()};
 $('done').onclick=()=>{if(closing)return finish(null);closing=true;prompt()};
 $('quit').onclick=()=>{stop();show('home')};
-$('name').oninput=e=>{cur.name=e.target.value||'部屋';drawPlan();save()};
-$('snap').onchange=e=>{cur.snap=e.target.checked;render();save()};
+$('name').oninput=e=>{cur.name=e.target.value||'部屋';drawArt();save()};
+$('snap').onchange=e=>{cur.snap=e.target.checked;sel=null;render(true);save()};
 $('tatami').onchange=e=>{const n=+e.target.value;if(!(n>0))return;const k=M.scaleForTatami(cur,n);
-  if(!k){$('note').textContent='測定した形と畳数が離れすぎています。畳数か測定を確認してください。';return}cur.scale=k;render();save()};
+  if(!k){$('note').textContent='測定した形と畳数が離れすぎています。畳数か測定を確認してください。';return}cur.scale=k;sel=null;render();save()};
 $('edges').oninput=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(+e.target.value>0)cur.real[i]=+e.target.value;else delete cur.real[i];judge();save()};
 $('fit').onclick=()=>{let a=0,b=0;shown().forEach(i=>{const v=+cur.real[i];if(v>0){a+=v/100;b+=res.innerLen[i]}});if(!a)return;cur.scale*=a/b;render();save()};
 $('unfit').onclick=()=>{cur.scale=1;$('tatami').value='';render();save()};
