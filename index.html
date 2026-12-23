@@ -69,7 +69,8 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 .link{border:0;background:none;color:var(--act);min-height:44px;padding:0 8px 0 0;font-weight:600}
 .link.del{color:#b8311b}
 #htool{min-height:112px;padding-top:10px}#htool p{margin:0 0 8px;font-size:15px}
-#hacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}#hacts .btn{margin:0;min-height:46px;padding:6px;font-size:15px}
+#hwall .btns{margin-top:8px}#hwall .row{padding:4px 0;border:0}
+#hgrid{margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px}#hgrid .btn{margin:0;min-height:46px;padding:6px;font-size:15px}
 .pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 .pick button{min-height:58px;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:600;font-size:14px;line-height:1.4;padding:4px}
 .pick small{display:block;font-weight:400;color:var(--sub);font-size:12px}
@@ -80,7 +81,7 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 <body>
 <main id="home">
   <h1>間取り測定</h1>
-  <p class="sub">試作3：部屋を並べて1軒分の間取りを作ります</p>
+  <p class="sub">試作4：部屋を並べ、壁を動かして1軒分の間取りを作ります</p>
   <label for="newName" class="sub">物件名</label>
   <input id="newName" type="text" maxlength="30" autocomplete="off">
   <button class="btn main" id="newHouse" style="margin-top:10px">新しい物件を始める</button>
@@ -93,9 +94,15 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
   <div class="seg" id="floors" role="group" aria-label="階"><button data-f="1">1階</button><button data-f="2">2階</button><button data-f="3">3階</button></div>
   <svg id="hplan" viewBox="0 0 360 360" role="img" aria-label="間取り全体"></svg>
   <div id="htool"><p id="hhint" role="status"></p>
-    <div id="hacts" hidden><button class="btn" id="hedit">形・名前を直す</button><button class="btn" id="hrot">90度回す</button><button class="btn" id="hfloor"></button><button class="btn" id="hdel">削除</button></div>
+    <div id="hacts" hidden><input id="rname" type="text" maxlength="20" autocomplete="off" aria-label="部屋名">
+      <div id="hgrid"><button class="btn" id="hrot">90度回す</button><button class="btn" id="hfloor"></button><button class="btn" id="hedit">詳細</button><button class="btn" id="hdel">削除</button></div></div>
+    <div id="hwall" hidden>
+      <div class="row" id="hlenRow"><label for="hlen" id="hlenLab"></label><span class="num"><input id="hlen" type="number" inputmode="numeric" min="50" max="30000"> mm</span></div>
+      <div class="row"><label for="hlink">隣の部屋の壁も一緒に動かす</label><input id="hlink" type="checkbox"></div>
+      <div class="btns"><button class="btn" id="hadd"></button><button class="btn" id="hflat">凹凸をなくす</button></div>
+    </div>
   </div>
-  <div class="btns" style="margin:8px 0"><button class="btn" id="hundo">1つ戻す</button></div>
+  <div class="btns" style="margin:8px 0"><button class="btn" id="hundo">1つ戻す</button><button class="btn" id="hzoomB">部屋を拡大</button></div>
   <p id="harea" style="font-weight:600;margin:12px 0"></p>
   <h2>部屋を追加</h2>
   <button class="btn main" id="measureNew">カメラで測る</button>
@@ -626,7 +633,7 @@ const kind=n=>KIND.find(k=>k[0].test(n));
 const PICK=[['トイレ',2,4],['洗面',4,4],['浴室',4,4],['押入',4,2],['物入',2,2],['クローゼット',4,2],['玄関',4,3],['廊下',2,6],['階段',2,6],['和室',6,6,'4.5畳'],['和室',8,6,'6畳'],['洋室',8,6,'6畳'],['洋室',8,8,'8畳'],['LDK',12,8,'12畳']];
 function shapeOf(r){ // 家全体の座標での壁芯の形
   const b=M.build(r),L=(b.snapped?b.L:M.grow(b.L,M.WALL)).map(l=>({hz:l.hz,v:l.v+r.pos[l.hz?1:0]}));
-  return {r,L,p:M.verts(L)};
+  return {r,b,L,p:M.verts(L)};
 }
 const bounds=ps=>{const X=ps.flat().map(q=>q[0]),Y=ps.flat().map(q=>q[1]);return [Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)]};
 const corner=r=>bounds([shapeOf(r).p]).slice(0,2);
@@ -639,19 +646,27 @@ function place(r){ // 既にある部屋の右隣に置く。上の階の1部屋
   r.pos=[x-me[0],y-me[1]];
 }
 function snapHouse(){hpast.push(JSON.stringify(house.rooms));if(hpast.length>30)hpast.shift()}
-let hv=null;
+let hv=null, hsub=null, hzoom=false;
 const HP=q=>[hv.x+q[0]*hv.k,hv.y-q[1]*hv.k];
 function drawHouse(){
-  const s=onFloor(floor),g=floor>1?onFloor(floor-1):[],all=s.concat(g).map(a=>a.p),b=all.length?bounds(all):[0,0,7,6],w=b[2]-b[0],h=b[3]-b[1],k=Math.min(316/w,316/h,62);
+  const s=onFloor(floor),g=floor>1?onFloor(floor-1):[],all=s.concat(g).map(a=>a.p),b=all.length?bounds(all):[0,0,7,6],on=s.find(a=>a.r.id===hsel);if(!on){hzoom=false;hsub=null}
+  if(hzoom)[b[0],b[1],b[2],b[3]]=bounds([on.p]);
+  const w=b[2]-b[0],h=b[3]-b[1],k=hzoom?Math.min(360/(w+1.8),360/(h+1.8),100):Math.min(316/w,316/h,62);
   hv={k,x:180-(b[0]+b[2])/2*k,y:180+(b[1]+b[3])/2*k};
   $('hplan').setAttribute('viewBox','0 0 360 360');$('hplan').innerHTML='<g id="hart"></g><g id="hhit"></g>';
   hartDraw(s,g);
   const area=a=>Math.abs(M.area2(a.p));
-  $('hhit').innerHTML=s.slice().sort((a,b)=>area(b)-area(a)).map(a=>`<polygon class="h" data-id="${a.r.id}" points="${a.p.map(q=>HP(q).join()).join(' ')}" fill="#000" fill-opacity="0" stroke="#000" stroke-opacity="0" stroke-width="6" pointer-events="all"/>`).join('');
+  $('hhit').innerHTML=s.slice().sort((a,b)=>area(b)-area(a)).map(a=>`<polygon class="h" data-id="${a.r.id}" points="${a.p.map(q=>HP(q).join()).join(' ')}" fill="#000" fill-opacity="0" stroke="#000" stroke-opacity="0" stroke-width="6" pointer-events="all"/>`).join('')+(on?wallHits(on):'');
+  $('hzoomB').disabled=!on;$('hzoomB').textContent=hzoom?'全体を表示':'部屋を拡大';
   document.querySelectorAll('#floors button').forEach(e=>e.setAttribute('aria-pressed',+e.dataset.f===floor));
   $('hundo').disabled=!hpast.length;houseTool();
   const fl=[1,2,3].map(f=>[f,f===floor?s:onFloor(f)]).filter(a=>a[1].length).map(([f,a])=>[f,M.cells(a.map(q=>q.p)).reduce((t,c)=>t+(c.x1-c.x0)*(c.y1-c.y0),0)]),t=fl.reduce((a,c)=>a+c[1],0);
   $('harea').textContent=t?`${fl.map(([f,a])=>`${f}階 ${a.toFixed(1)}㎡`).join('　')}${fl.length>1?`　合計 ${t.toFixed(1)}㎡`:''}（約${(t*.3025).toFixed(1)}坪・壁芯の概算）`:'';
+}
+function wallHits(a){ // 選んだ部屋の壁と角の、指で触る範囲
+  const q=a.p.map(HP),n=q.length,d=i=>Math.hypot(q[(i+1)%n][0]-q[i][0],q[(i+1)%n][1]-q[i][1]),b=bounds([q]),w=Math.max(12,Math.min(36,Math.min(b[2]-b[0],b[3]-b[1])*.5));
+  return q.map((c,i)=>{const e=q[(i+1)%n];return `<line class="h" data-t="w" data-i="${i}" x1="${c[0]}" y1="${c[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#000" stroke-opacity="0" stroke-width="${w}" pointer-events="stroke"/>`}).join('')
+   +q.map((c,i)=>`<circle class="h" data-t="c" data-i="${i}" cx="${c[0]}" cy="${c[1]}" r="${Math.max(7,Math.min(20,d(i)*.3,d((i+n-1)%n)*.3))}" fill="#000" fill-opacity="0" pointer-events="all"/>`).join('');
 }
 let overlap=false;
 function hartDraw(s,g){
@@ -665,31 +680,81 @@ function hartDraw(s,g){
   });
   const c=M.cells(s.map(a=>a.p)).filter(q=>q.n>1);overlap=c.length>0;
   c.forEach(q=>{const [x,y]=HP([q.x0,q.y1]);o+=`<rect x="${x}" y="${y}" width="${(q.x1-q.x0)*hv.k}" height="${(q.y1-q.y0)*hv.k}" fill="#d5432b" fill-opacity=".45"/>`});
-  const on=s.find(a=>a.r.id===hsel);if(on)o+=`<polygon points="${pts(on.p)}" fill="none" stroke="#2f86c0" stroke-width="5"/>`;
+  const on=s.find(a=>a.r.id===hsel);if(on)o+=`<polygon points="${pts(on.p)}" fill="none" stroke="#2f86c0" stroke-width="${hsub?3:5}"/>`;
   s.forEach(a=>{
     const m=M.mainRect(a.p),w=(m.x1-m.x0)*hv.k-7,h=(m.y1-m.y0)*hv.k-7,[x,y]=HP([(m.x0+m.x1)/2,(m.y0+m.y1)/2]),n=a.r.name,jo=/room|japanese/.test(kind(n)[1])?`${(Math.abs(M.area2(a.p))/M.JO).toFixed(1)}畳`:'';
     const len=[...n].reduce((t,c)=>t+(c.charCodeAt(0)<256?.62:1),0)||1,turn=h>w*1.3&&w/len<11,W=turn?h:w,H=turn?w:h,f=Math.min(14,W/len,H*.8);
     if(f<5)return;const two=jo&&H>f*2.5;
     o+=`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})${turn?' rotate(-90)':''}" text-anchor="middle" fill="#1c2b3a"><text dominant-baseline="central" y="${two?-f*.55:0}" font-size="${f.toFixed(1)}" font-weight="600">${esc(n)}</text>${two?`<text dominant-baseline="central" y="${f*.7}" font-size="${(f*.85).toFixed(1)}">${jo}</text>`:''}</g>`;
   });
+  if(on){ // 選んだ部屋の寸法と角
+    const q=on.p.map(HP),n=q.length,sg=M.area2(on.p)>0?1:-1,len=M.lens(on.p);
+    if(hsub&&hsub.t==='w'&&hsub.i<n){const c=q[hsub.i],e=q[(hsub.i+1)%n];o+=`<line x1="${c[0]}" y1="${c[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#2f86c0" stroke-width="9"/>`}
+    q.forEach((c,i)=>{const e=q[(i+1)%n],l=Math.hypot(e[0]-c[0],e[1]-c[1]);if(l<26)return;
+      const ux=(e[0]-c[0])/l,uy=(e[1]-c[1])/l,x=(c[0]+e[0])/2-uy*sg*13,y=(c[1]+e[1])/2+ux*sg*13;
+      o+=`<text x="${x}" y="${y}" ${Math.abs(uy)>.5?`transform="rotate(-90 ${x} ${y})"`:''} text-anchor="middle" dominant-baseline="central" font-size="${l<44?10:12}" font-weight="600" fill="#17507a" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${Math.round(len[i]*1000).toLocaleString()}</text>`});
+    q.forEach((c,i)=>{const h=hsub&&hsub.t==='c'&&hsub.i===i;o+=`<circle cx="${c[0]}" cy="${c[1]}" r="${h?8:5}" fill="${h?'#2f86c0':'#fff'}" stroke="#17507a" stroke-width="2"/>`});
+  }
   $('hart').innerHTML=o;
 }
 const picked=()=>house.rooms.find(r=>r.id===hsel);
-function houseTool(){
-  const r=picked();$('hacts').hidden=!r;
-  $('hhint').textContent=(overlap?'赤い部分で部屋が重なっています。':'')+(r?`「${r.name}」を選択中。指で動かせます。`:house.rooms.some(q=>q.floor===floor)?'部屋を指で動かすと、隣の壁に吸い付きます。':'下のボタンから部屋を追加してください。');
+function houseTool(msg){
+  const r=picked(),w=r&&hsub&&hsub.t==='w';$('hacts').hidden=!r||!!hsub;$('hwall').hidden=!r||!hsub;
+  $('hhint').textContent=msg||(overlap?'赤い部分で部屋が重なっています。':'')+(!r?(house.rooms.some(q=>q.floor===floor)?'部屋をタップして選ぶと、壁や角を動かせます。':'下のボタンから部屋を追加してください。'):w?'青い壁を指で動かすか、長さを入れます。':hsub?'角を指で動かせます。':'壁・角を動かすと大きさ、中央を動かすと場所が変わります。');
   $('hfloor').textContent=`${floor%3+1}階へ移す`;
+  if(!r)return;
+  if(document.activeElement!==$('rname'))$('rname').value=r.name;
+  $('hlenRow').hidden=$('hflat').hidden=!w;$('hadd').textContent=w?'凹凸を付ける':'角を欠く';
+  if(w){const a=shapeOf(r);$('hlenLab').textContent=r.name+'の壁の長さ';$('hlen').value=Math.round(M.lens(a.p)[hsub.i]*1000);$('hflat').disabled=a.L.length<=4}
 }
-function openHouse(h){house=h;floor=1;hsel=null;hpast=[];cur=null;$('hname').value=h.name;$('saveErr').textContent='';drawHouse();show('house')}
+const redraw=()=>hartDraw(onFloor(floor),floor>1?onFloor(floor-1):[]);
+/* 壁の移動。隣の部屋の壁が、動かす壁の範囲に収まって接していれば一緒に動かす */
+function facing(a,i){ // 壁の範囲と、部屋がどちら側にあるか
+  const n=a.p.length,t=a.L[i].hz?0:1,u=a.p[i][t],v=a.p[(i+1)%n][t];
+  return {lo:Math.min(u,v),hi:Math.max(u,v),side:Math.sign(v-u)*Math.sign(M.area2(a.p))*(t?-1:1)};
+}
+function neighbors(a,i,all){
+  const f=facing(a,i),out=[];
+  all.forEach(o=>{if(o.r!==a.r)o.L.forEach((l,j)=>{if(l.hz!==a.L[i].hz||Math.abs(l.v-a.L[i].v)>.02)return;const g=facing(o,j);if(g.side===-f.side&&g.lo>=f.lo-.02&&g.hi<=f.hi+.02)out.push([o,j])})});
+  return out;
+}
+function shift(a,moves,all){ // moves:[壁番号,移動量]。できないときは null
+  const m=new Map(),add=(o,j,d)=>{if(!m.has(o))m.set(o,copy(o.b.L));m.get(o)[j].v+=d};
+  moves.forEach(([i,d])=>{if(Math.abs(d)<1e-9)return;add(a,i,d);if($('hlink').checked)neighbors(a,i,all).forEach(([o,j])=>add(o,j,d))});
+  for(const [o,L] of m)if(!valid(M.tidy(L),o.b.L))return null;
+  return m;
+}
+const setL=(o,L)=>{o.r.edit={L,wall:o.b.snapped,off:o.b.off,rot:o.r.rot||0}};
+function applyShift(m){m.forEach((L,o)=>setL(o,M.tidy(L)))}
+function tryHouse(list,msg){ // 選んだ部屋だけの形の変更
+  const a=shapeOf(picked());
+  for(const L0 of list){const L=M.tidy(L0);if(valid(L,a.b.L)){snapHouse();setL(a,L);hsub=null;saveAll();return drawHouse()}}
+  houseTool(msg);
+}
+$('hlink').checked=store.get('link',true);$('hlink').onchange=e=>store.set('link',e.target.checked);
+$('rname').oninput=e=>{const r=picked();if(!r)return;r.name=e.target.value.trim()||'部屋';redraw();saveAll()};
+$('hzoomB').onclick=()=>{hzoom=!hzoom;drawHouse()};
+$('hlen').onchange=e=>{
+  const r=picked(),mm=+e.target.value;if(!r||!hsub||hsub.t!=='w')return;if(!(mm>=50&&mm<=30000))return houseTool('長さは50〜30,000mmで入力してください。');
+  const a=shapeOf(r),i=hsub.i,n=a.L.length,t=a.L[i].hz?0:1,u=a.p[i][t],v=a.p[(i+1)%n][t],m=shift(a,[[(i+1)%n,u+Math.sign(v-u)*mm/1000-v]],onFloor(floor).map(o=>o.r===r?a:o));
+  if(!m)return houseTool('その長さにすると、ほかの壁とぶつかります。');
+  if(m.size){snapHouse();applyShift(m);if(shapeOf(r).L.length!==n)hsub=null;saveAll()}drawHouse();
+};
+$('hadd').onclick=()=>{const r=picked();if(!r||!hsub)return;const L=copy(shapeOf(r).b.L),i=hsub.i,G=M.G;
+  if(hsub.t==='c')tryHouse([2*G,G,G/2].map(g=>M.cutCorner(L,i,g)),'壁が短いため、角を欠けません。');
+  else tryHouse([[2,2],[2,1],[1,1],[.5,.5]].map(([w,d])=>M.notch(L,i,w*G,d*G)),'壁が短いため、凹凸を付けられません。')};
+$('hflat').onclick=()=>{const r=picked();if(!r||!hsub)return;const L=shapeOf(r).b.L,n=L.length,i=hsub.i;
+  tryHouse([(i+n-2)%n,(i+2)%n].sort((a,b)=>Math.abs(L[a].v-L[i].v)-Math.abs(L[b].v-L[i].v)).map(j=>{const m=copy(L);m[i].v=L[j].v;return m}),'この壁はなくせません。隣の壁を選んでください。')};
+function openHouse(h){house=h;floor=1;hsel=null;hsub=null;hzoom=false;hpast=[];cur=null;$('hname').value=h.name;$('saveErr').textContent='';drawHouse();show('house')}
 let hg=null;
 $('hplan').addEventListener('touchstart',e=>{if(e.target.closest('.h'))e.preventDefault()},{passive:false});
 $('hplan').addEventListener('pointerdown',e=>{
   if(hg)return;const h=e.target.closest('.h');
-  if(!h){if(hsel){hsel=null;drawHouse()}return}
-  if(document.activeElement===$('hname'))$('hname').blur();
-  const r=house.rooms.find(q=>q.id===+h.dataset.id);hsel=r.id;
+  if(!h){if(hsel){hsel=null;hsub=null;hzoom=false;drawHouse()}return}
+  ['hname','rname','hlen'].forEach(i=>{if(document.activeElement===$(i))$(i).blur()});
+  const t=h.dataset.t,r=t?picked():house.rooms.find(q=>q.id===+h.dataset.id),fresh=hsel!==r.id;hsel=r.id;hsub=t?{t,i:+h.dataset.i}:null;
   const s=onFloor(floor),g=floor>1?onFloor(floor-1):[];
-  hg={id:e.pointerId,f:360/$('hplan').getBoundingClientRect().width/hv.k,cx:e.clientX,cy:e.clientY,r,pos:r.pos,me:shapeOf(r),s,g,moved:false,before:JSON.stringify(house.rooms)};
+  hg={id:e.pointerId,f:360/$('hplan').getBoundingClientRect().width/hv.k,cx:e.clientX,cy:e.clientY,r,pos:r.pos,me:s.find(a=>a.r===r),s,g,t,i:+h.dataset.i,fresh,d:[0,0],moved:false,before:JSON.stringify(house.rooms)};
   try{$('hplan').setPointerCapture(e.pointerId)}catch(_){}
   hartDraw(s,g);houseTool();
 });
@@ -697,6 +762,7 @@ $('hplan').addEventListener('pointermove',e=>{
   const g=hg;if(!g||e.pointerId!==g.id)return;
   if(!g.moved&&Math.hypot(e.clientX-g.cx,e.clientY-g.cy)<6)return;
   g.moved=true;const d=[(e.clientX-g.cx)*g.f,-(e.clientY-g.cy)*g.f];
+  if(g.t)return dragWall(g,d);
   const o=g.s.concat(g.g).filter(a=>a.r!==g.r);
   const m=d.map((v,ax)=>{
     const hz=ax===1,mine=g.me.L.filter(l=>l.hz===hz).map(l=>l.v);let best=.25,add=null;
@@ -705,18 +771,39 @@ $('hplan').addEventListener('pointermove',e=>{
     const lo=Math.min(...mine);return Math.round((lo+v)/M.G)*M.G-lo;
   });
   g.r.pos=[g.pos[0]+m[0],g.pos[1]+m[1]];
-  const s=g.s.map(a=>a.r===g.r?shapeOf(g.r):a);hartDraw(s,g.g);
-  const b=bounds(s.concat(g.g).map(a=>a.p)),[x0,y1]=HP(b),[x1,y0]=HP([b[2],b[3]]),l=Math.min(0,x0-12),t=Math.min(0,y0-12),z=Math.max(360-l,360-t,x1+12-l,y1+12-t);
-  $('hplan').setAttribute('viewBox',`${l} ${t} ${z} ${z}`);
+  const s=g.s.map(a=>a.r===g.r?shapeOf(g.r):a);hartDraw(s,g.g);widen(s,g);
 });
+function widen(s,g){
+  if(hzoom)s=s.filter(a=>a.r===g.r);
+  const b=bounds((hzoom?s:s.concat(g.g)).map(a=>a.p)),[x0,y1]=HP(b),[x1,y0]=HP([b[2],b[3]]),l=Math.min(0,x0-12),t=Math.min(0,y0-12),z=Math.max(360-l,360-t,x1+12-l,y1+12-t);
+  $('hplan').setAttribute('viewBox',`${l} ${t} ${z} ${z}`);
+}
+function dragWall(g,d){
+  const n=g.me.L.length,ids=g.t==='w'?[g.i]:[(g.i+n-1)%n,g.i],step=g.r.snap?M.G:.05;
+  const link=ids.map(i=>$('hlink').checked?neighbors(g.me,i,g.s):[]);
+  ids.forEach((i,k)=>{
+    const l=g.me.L[i],m=d[l.hz?1:0],want=l.v+m;let to=l.v+Math.round(m/step)*step,b=step*.35;
+    g.s.concat(g.g).forEach(o=>o.L.forEach((q,j)=>{ // ほかの壁の線に吸い付く
+      if(q.hz!==l.hz||o===g.me&&j===i||link[k].some(([x,y])=>x===o&&y===j))return;
+      if(Math.abs(q.v-want)<b){b=Math.abs(q.v-want);to=q.v}}));
+    const old=g.d[k];g.d[k]=to-l.v;if(!shift(g.me,ids.map((x,y)=>[x,g.d[y]]),g.s))g.d[k]=old;
+  });
+  g.m=shift(g.me,ids.map((x,y)=>[x,g.d[y]]),g.s);
+  const s=g.s.map(o=>{if(!g.m.has(o))return o;const L=o.L.map((l,j)=>({hz:l.hz,v:l.v+g.m.get(o)[j].v-o.b.L[j].v}));return {...o,L,p:M.verts(L)}});
+  hartDraw(s,g.g);widen(s,g);
+  const me=s.find(a=>a.r===g.r),e=M.lens(me.p),show=g.t==='w'?[(g.i+n-1)%n,(g.i+1)%n]:ids;
+  $('hhint').textContent=(overlap?'赤い部分で部屋が重なっています。':'')+[...new Set(show.map(i=>Math.round(e[i]*1000)))].map(v=>v.toLocaleString()+'mm').join('　');
+}
 function hdrop(e){
   const g=hg;if(!g||e.pointerId!==g.id)return;hg=null;
-  if(g.moved&&(g.r.pos[0]!==g.pos[0]||g.r.pos[1]!==g.pos[1])){hpast.push(g.before);saveAll()}
+  if(g.t){if(g.m&&g.m.size){applyShift(g.m);if(shapeOf(g.r).L.length!==g.me.L.length)hsub=null;hpast.push(g.before);saveAll()}}
+  else if(!g.moved){const b=bounds([g.me.p]);if(g.fresh&&Math.min(b[2]-b[0],b[3]-b[1])*hv.k<75)hzoom=true} // 小さい部屋は拡大
+  else if((g.r.pos[0]!==g.pos[0]||g.r.pos[1]!==g.pos[1])){hpast.push(g.before);saveAll()}
   drawHouse();
 }
 $('hplan').addEventListener('pointerup',hdrop);$('hplan').addEventListener('pointercancel',hdrop);
-$('floors').onclick=e=>{const f=+e.target.dataset.f;if(f){floor=f;hsel=null;drawHouse()}};
-$('hundo').onclick=()=>{if(!hpast.length)return;house.rooms=JSON.parse(hpast.pop());const r=picked();if(!r)hsel=null;else floor=r.floor;saveAll();drawHouse()};
+$('floors').onclick=e=>{const f=+e.target.dataset.f;if(f){floor=f;hsel=null;hsub=null;hzoom=false;drawHouse()}};
+$('hundo').onclick=()=>{if(!hpast.length)return;house.rooms=JSON.parse(hpast.pop());hsub=null;const r=picked();if(!r)hsel=null;else floor=r.floor;saveAll();drawHouse()};
 $('hedit').onclick=()=>{const r=picked();if(r){hpast.push(JSON.stringify(house.rooms));openRoom(r)}};
 $('hrot').onclick=()=>{const r=picked();if(!r)return;snapHouse();
   const a=bounds([shapeOf(r).p]);r.rot=((r.rot||0)+3)%4;const b=bounds([shapeOf(r).p]); // 右回り。左上の角を保つ
@@ -727,7 +814,7 @@ $('hname').oninput=e=>{house.name=e.target.value||'名称未設定';saveAll()};
 $('pick').innerHTML=PICK.map(([n,w,h,t],i)=>`<button data-i="${i}">${n}${t?` ${t}`:''}<small>${(w*455).toLocaleString()}×${(h*455).toLocaleString()}</small></button>`).join('');
 $('pick').onclick=e=>{const b=e.target.closest('button');if(!b)return;const [n,w,h]=PICK[b.dataset.i],G=M.G;snapHouse();
   const same=house.rooms.filter(r=>r.name.replace(/\d+$/,'')===n).length,r={id:Date.now(),name:/和室|洋室/.test(n)&&same?n+(same+1):n,date:new Date().toISOString(),floor,rot:0,snap:true,scale:1,real:{},edit:null,base:[{hz:true,v:0},{hz:false,v:w*G},{hz:true,v:h*G},{hz:false,v:0}]};
-  place(r);house.rooms.push(r);hsel=r.id;saveAll();drawHouse();$('hname').scrollIntoView({block:'start'})};
+  place(r);house.rooms.push(r);hsel=r.id;hsub=null;hzoom=false;saveAll();drawHouse();$('hname').scrollIntoView({block:'start'})};
 $('measureNew').onclick=()=>{target=null;warn('');show('prep')};
 $('toHouse').onclick=()=>{drawHouse();show('house')};
 $('toHome').onclick=()=>{drawHist();show('home')};
@@ -759,7 +846,7 @@ $('edges').oninput=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(+e.
 $('fit').onclick=()=>{let a=0,b=0;shown().forEach(i=>{const v=+cur.real[i];if(v>0){a+=v/100;b+=res.innerLen[i]}});if(!a)return;keepPlace(()=>cur.scale*=a/b);render();save()};
 $('unfit').onclick=()=>{keepPlace(()=>cur.scale=1);$('tatami').value='';render();save()};
 $('again').onclick=()=>{if(cur.demo)return practice();target=cur;start().then(()=>{if(!live)show('prep')})};
-$('back').onclick=()=>{if(cur.demo){cur=null;return show('prep')}hsel=cur.id;floor=cur.floor;drawHouse();show('house')};
+$('back').onclick=()=>{if(cur.demo){cur=null;return show('prep')}hsel=cur.id;hsub=null;floor=cur.floor;drawHouse();show('house')};
 $('json').onclick=async()=>{
   const name=`madori-${new Date(house.date).toISOString().slice(0,10)}-${house.id}.json`,file=new File([JSON.stringify(exportJson(),null,1)],name,{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
