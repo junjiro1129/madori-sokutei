@@ -76,12 +76,14 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 .pick small{display:block;font-weight:400;color:var(--sub);font-size:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:15px}
+#line{position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);pointer-events:none}
+#sheet{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));background:#fff;color:var(--ink);border-radius:8px;padding:14px}
 </style>
 </head>
 <body>
 <main id="home">
   <h1>間取り測定</h1>
-  <p class="sub">試作5：部屋を並べ、ドアや窓を付けて1軒分の間取りを作ります</p>
+  <p class="sub">試作6：縦横を測って部屋を置き、1軒分の間取りを作ります</p>
   <label for="newName" class="sub">物件名</label>
   <input id="newName" type="text" maxlength="30" autocomplete="off">
   <button class="btn main" id="newHouse" style="margin-top:10px">新しい物件を始める</button>
@@ -122,18 +124,27 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 
 <main id="prep" hidden>
   <button class="link" id="toHouse">間取りへ戻る</button>
-  <h1>カメラで測る</h1>
+  <h1 id="prepT">カメラで測る</h1>
+  <div class="seg" id="modes" role="group" aria-label="測り方"><button data-m="wh">縦横を測る</button><button data-m="corner">角を測る</button></div>
   <div id="alert" class="alert" role="alert" hidden></div>
   <div class="row"><label for="h">構えたスマホの床からの高さ</label><span class="num"><input id="h" type="number" inputmode="decimal" min="80" max="220"> cm</span></div>
   <details><summary>詳細設定</summary>
-    <div class="row"><label for="arm">体の中心からスマホまで<br><span class="sub">体を回すとスマホも動くため、その分を補正します</span></label><span class="num"><input id="arm" type="number" inputmode="decimal" min="0" max="80"> cm</span></div>
+    <div class="row"><label for="bkcm">背中の壁からスマホまで<br><span class="sub">「縦横を測る」で使います</span></label><span class="num"><input id="bkcm" type="number" inputmode="decimal" min="10" max="100"> cm</span></div>
+    <div class="row"><label for="arm">体の中心からスマホまで<br><span class="sub">「角を測る」で、体を回すとスマホも動く分を補正します</span></label><span class="num"><input id="arm" type="number" inputmode="decimal" min="0" max="80"> cm</span></div>
   </details>
+  <ol id="howWh">
+    <li>壁に背中をつけ、登録した高さにスマホを構える</li>
+    <li>正面の壁の下端を狙って記録する（縦の長さ）</li>
+    <li>隣の壁へ歩いて移り、同じように記録する（横の長さ）</li>
+    <li>凹凸は、後から指で足す</li>
+  </ol>
+  <p class="sub" id="howWh2">間に歩いても影響しません。家具で測れない向きは、長さを数値で入れられます。</p>
+  <div id="howCo"><p class="alert"><b>測り終わるまで歩かないでください。</b>場所が変わると、点の位置がでたらめになります。</p>
   <ol>
     <li>部屋の中央に立ち、登録した高さにスマホを構える</li>
     <li>足の位置を変えず、その場で体ごと回る</li>
-    <li>大きな4つの角を、一周する順番で記録する</li>
-    <li>細かい凹凸は、後から指で足す</li>
-  </ol>
+    <li>大きな4つの角だけを、一周する順番で記録する</li>
+  </ol></div>
   <button class="btn main" id="start">測定を始める</button>
   <button class="btn" id="practice">練習する（カメラなし）</button>
 </main>
@@ -141,6 +152,7 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 <div id="cam" hidden>
   <video id="video" playsinline muted autoplay></video>
   <canvas id="demo" hidden></canvas>
+  <div id="line" hidden></div>
   <svg id="ret" viewBox="0 0 72 72" fill="none" aria-hidden="true">
     <g stroke="#000" stroke-opacity=".55" stroke-width="5"><circle cx="36" cy="36" r="22"/><path d="M36 2v26M36 44v26M2 36h26M44 36h26"/></g>
     <g id="retc" stroke="#fff" stroke-width="2.5"><circle cx="36" cy="36" r="22"/><path d="M36 2v26M36 44v26M2 36h26M44 36h26"/></g>
@@ -149,6 +161,9 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
   <div id="top"><div id="msg" aria-live="polite"></div><div id="live"></div></div>
   <canvas id="map" width="330" height="330"></canvas>
   <button id="quit">やめる</button>
+  <form id="sheet" hidden novalidate><div class="row" style="padding:0 0 12px;border:0"><label for="typed" id="typedL"></label><span class="num"><input id="typed" type="number" inputmode="numeric" min="300" max="30000"> mm</span></div>
+    <p class="sub bad" id="typedE" role="alert"></p>
+    <div class="btns"><button class="btn" type="button" id="typedX">やめる</button><button class="btn main" type="submit">決定</button></div></form>
   <div id="bar"><button id="undo">1つ戻す</button><button id="shot">角を記録</button><button id="done">完了</button></div>
 </div>
 
@@ -290,14 +305,15 @@ const M=(()=>{
   function rotP(p,k){k=((k%4)+4)%4;let q=p;while(k--)q=[-q[1],q[0]];return q}
   function build(rec){
     const rot=rec.rot||0, res={raw:[],added:false,crossed:false,snapped:false,drift:null,off:[0,0]};
-    if(!rec.taps){res.inL=res.L=rec.base;res.snapped=true} // 置いて追加した部屋
+    if(!rec.taps&&!rec.size){res.inL=res.L=rec.base;res.snapped=true} // 置いて追加した部屋
     else{
-      let raw=points(rec);res.added=raw.length===3;if(res.added)raw=addFourth(raw);
-      raw=align(raw);
-      const k=rec.scale||1;raw=raw.map(p=>[p[0]*k,p[1]*k]);
+      const k=rec.scale||1;let raw;
+      if(rec.size)raw=[[0,0],[rec.size[0],0],rec.size,[0,rec.size[1]]]; // 縦横の2回測り
+      else{raw=points(rec);res.added=raw.length===3;if(res.added)raw=addFourth(raw);raw=align(raw)}
+      raw=raw.map(p=>[p[0]*k,p[1]*k]);
       let L=lines(raw);res.crossed=!L||!simple(L);if(res.crossed)L=box(raw);
       const mid=a=>{const b=box(a);return [(b[1].v+b[3].v)/2,(b[0].v+b[2].v)/2]};
-      res.raw=raw;res.inL=res.L=L;res.drift=drift(rec.taps,rec.close);
+      res.raw=rec.size?[]:raw;res.inL=res.L=L;res.drift=rec.size?null:drift(rec.taps,rec.close);
       if(rec.snap){const s=toGrid(grow(L,WALL));if(lens(verts(s)).every(v=>v>0.01)){res.L=s;res.snapped=true}}
       const a=mid(verts(L)),b=mid(verts(res.L));res.off=[b[0]-a[0],b[1]-a[1]];
     }
@@ -344,18 +360,19 @@ const store={
   get(k,d){try{const v=localStorage.getItem('madori.'+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem('madori.'+k,JSON.stringify(v));return true}catch(e){return false}}
 };
-let houses=store.get('houses',null), conf=store.get('conf',{h:140,arm:30});
+let houses=store.get('houses',null), conf={h:140,arm:30,back:45,...store.get('conf',{})}, mode=store.get('mode','wh'), step=[];
 let house=null, floor=1, hsel=null, hpast=[], target=null;
 let cur=null, taps=[], closing=false, buf=[], demo=null, stream=null, raf=0, downT=0, lock=null, live=false;
-$('h').value=conf.h;$('arm').value=conf.arm;
+$('h').value=conf.h;$('arm').value=conf.arm;$('bkcm').value=conf.back;
 
 function show(id){['home','house','prep','cam','result'].forEach(x=>$(x).hidden=x!==id);if(id!=='cam')scrollTo(0,0)}
 function warn(t){$('alert').hidden=!t;$('alert').textContent=t||''}
 function readConf(){
-  const h=+$('h').value,a=+$('arm').value;
+  const h=+$('h').value,a=+$('arm').value,b=+$('bkcm').value;
   if(!(h>=80&&h<=220)){warn('スマホの高さは80〜220cmで入力してください。');return false}
   if($('arm').value===''||!(a>=0&&a<=80)){warn('体の中心からスマホまでは0〜80cmで入力してください。');return false}
-  conf={h,arm:a};store.set('conf',conf);warn('');return true;
+  if(!(b>=10&&b<=100)){warn('背中の壁からスマホまでは10〜100cmで入力してください。');return false}
+  conf={h,arm:a,back:b};store.set('conf',conf);warn('');return true;
 }
 function push(d){const t=performance.now();buf.push({t,d});while(buf.length&&t-buf[0].t>600)buf.shift()}
 function onOri(e){if(e.alpha===null||e.beta===null||e.gamma===null)return;push(M.dir(e.alpha,e.beta,e.gamma))}
@@ -381,12 +398,13 @@ async function start(){
 }
 function practice(){
   if(!readConf())return;
-  demo={yaw:20,pitch:-20};begin();
+  demo={yaw:mode==='wh'?0:20,pitch:-20};begin();
 }
 function begin(){
   warn('');
-  taps=[];closing=false;buf=[];live=true;
-  $('video').hidden=!!demo;$('demo').hidden=!demo;
+  taps=[];step=[];closing=false;buf=[];live=true;
+  $('line').hidden=mode!=='wh';$('sheet').hidden=true;$('shot').textContent=mode==='wh'?'壁の下端を記録':'角を記録';
+  sheet(false);$('video').hidden=!!demo;$('demo').hidden=!demo;
   show('cam');prompt();
   if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{live?lock=l:l.release()}).catch(()=>{});
   cancelAnimationFrame(raf);loop();
@@ -396,7 +414,19 @@ function stop(){
   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;
   if(lock)lock.release().catch(()=>{});lock=null;
 }
+const AX=['縦','横'];
+const span=d=>Math.hypot(...M.point(d,conf.h/100,conf.back/100)); // 背中の壁から正面の壁まで
+function addLen(v){
+  step.push(v);
+  if(step.length===2)return finish(null);
+  if(demo){demo.yaw=-90;demo.pitch=-20;buf=[]}
+  prompt();
+}
 function prompt(t){
+  if(mode==='wh'){
+    $('msg').textContent=t||(step.length?`縦 ${step[0].toFixed(2)}m。隣の壁へ移って背中をつけ、横を測る`:'壁に背中をつけ、正面の壁の下端に線を合わせて記録（縦）');
+    $('undo').disabled=!step.length;$('undo').textContent='1つ戻す';$('done').disabled=false;$('done').textContent='数値で入力';return;
+  }
   $('msg').textContent=t||(closing?'最後に、1番の角をもう一度記録':taps.length>=4?'次の角を記録。一周したら「完了」':`${taps.length+1}番目の角に照準を合わせて記録`);
   $('undo').disabled=!taps.length&&!closing;
   $('done').disabled=taps.length<3;
@@ -412,7 +442,8 @@ function sampleAt(t){
 function shot(){
   const now=performance.now(),t=now-downT<800?downT:now,d=sampleAt(t);downT=0;
   if(!d)return prompt('センサーの値を待っています');
-  if(M.down(d)<8)return prompt('もう少し下、床の角に向けてください');
+  if(M.down(d)<8)return prompt(mode==='wh'?'もう少し下、壁の下端に向けてください':'もう少し下、床の角に向けてください');
+  if(mode==='wh')return addLen(span(d));
   const s={d,t};
   if(closing)return finish(s);
   taps.push(s);prompt();
@@ -420,15 +451,15 @@ function shot(){
 }
 function finish(close){
   stop();
-  const t0=taps[0].t, z=s=>s&&{d:s.d.map(v=>+v.toFixed(6)),t:Math.round(s.t-t0)};
-  const m={date:new Date().toISOString(),h:conf.h/100,arm:conf.arm/100,taps:taps.map(z),close:close?z(close):null,scale:1,snap:true,real:{},rot:0,edit:null};
+  const wh=mode==='wh',t0=wh?0:taps[0].t, z=s=>s&&{d:s.d.map(v=>+v.toFixed(6)),t:Math.round(s.t-t0)};
+  const m={date:new Date().toISOString(),h:conf.h/100,arm:conf.arm/100,taps:wh?null:taps.map(z),close:close?z(close):null,size:wh?[+step[1].toFixed(4),+step[0].toFixed(4)]:null,scale:1,snap:true,real:{},rot:0,edit:null};
   if(demo)return openRoom({id:0,name:'練習の部屋',demo:true,...m});
   snapHouse();
   if(target){ // 測り直し：名前と置き場所は残す
     const c=corner(target),old=shapeOf(target);Object.assign(target,m);const e=corner(target);
     target.pos=[target.pos[0]+c[0]-e[0],target.pos[1]+c[1]-e[1]];target.ops=remapOps(target.ops,old,shapeOf(target));cur=target;
   }else{
-    cur={id:Date.now(),name:'部屋'+(house.rooms.filter(r=>r.taps).length+1),floor,pos:[0,0],...m};
+    cur={id:Date.now(),name:'部屋'+(house.rooms.filter(r=>r.taps||r.size).length+1),floor,pos:[0,0],...m};
     place(cur);house.rooms.push(cur);
   }
   hsel=cur.id;save();openRoom(cur);
@@ -445,7 +476,8 @@ function loop(){
   const last=buf.length?buf[buf.length-1].d:null;let aim=null;
   if(last){
     const a=M.down(last);
-    if(a>=8){aim=M.point(last,conf.h/100,conf.arm/100);const L=Math.hypot(...aim);
+    if(a>=8&&mode==='wh'){const L=aim=span(last);$('live').textContent=`${AX[step.length]||''} 約${L.toFixed(2)}m`+(L>5.5?'（遠いので誤差大。数値入力が確実）':'')}
+    else if(a>=8){aim=M.point(last,conf.h/100,conf.arm/100);const L=Math.hypot(...aim);
       $('live').textContent=`角まで約${L.toFixed(1)}m`+(L>5?'（遠いので誤差大）':'')}
     else $('live').textContent='床に向けてください';
   }else $('live').textContent='センサー準備中';
@@ -453,6 +485,12 @@ function loop(){
 }
 function drawMap(aim){
   const c=$('map'),x=c.getContext('2d'),W=c.width;x.clearRect(0,0,W,W);
+  if(mode==='wh'){ // 測った長さで四角を作っていく
+    const h=step[0]||aim||3,w=step.length?(aim||3):h*.8,k=W*.66/Math.max(h,w,2),X=(W-w*k)/2,Y=(W-h*k)/2;
+    x.lineWidth=4;x.setLineDash([10,10]);x.strokeStyle='#9aa7b1';x.strokeRect(X,Y,w*k,h*k);x.setLineDash([]);
+    const l=(a,b,q,e,o)=>{x.lineWidth=o?14:8;x.strokeStyle=o?'#d5432b':'#1c2b3a';x.beginPath();x.moveTo(a,b);x.lineTo(q,e);x.stroke()};
+    l(X,Y,X,Y+h*k,!step.length);if(step.length)l(X,Y+h*k,X+w*k,Y+h*k,true);return;
+  }
   const p=taps.map(s=>M.point(s.d,conf.h/100,conf.arm/100));
   const m=Math.max(2.5,...p.concat(aim?[aim]:[]).map(q=>Math.hypot(...q))),k=W/2*.86/Math.min(m,9),P=q=>[W/2+q[0]*k,W/2-q[1]*k];
   x.lineWidth=6;x.strokeStyle='#1c2b3a';x.beginPath();p.forEach((q,i)=>x[i?'lineTo':'moveTo'](...P(q)));x.stroke();
@@ -467,7 +505,7 @@ function demoDir(){const y=demo.yaw*M.RAD,p=demo.pitch*M.RAD;return [-Math.sin(y
 function drawDemo(){
   const c=$('demo'),r=Math.min(2,devicePixelRatio||1),W=c.width=c.clientWidth*r,H=c.height=c.clientHeight*r,x=c.getContext('2d');
   const d=demoDir(),y=demo.yaw*M.RAD,R=[Math.cos(y),Math.sin(y),0],U=[R[1]*d[2],-R[0]*d[2],R[0]*d[1]-R[1]*d[0]],a=conf.arm/100;
-  const C=[-Math.sin(y)*a,Math.cos(y)*a,conf.h/100],f=H*.8,dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  const bk=conf.back/100,C=mode==='wh'?(step.length?[DR[0][0]+bk,.1,conf.h/100]:[.1,DR[0][1]+bk,conf.h/100]):[-Math.sin(y)*a,Math.cos(y)*a,conf.h/100],f=H*.8,dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
   const cv=p=>{const v=[p[0]-C[0],p[1]-C[1],p[2]-C[2]];return [dot(v,R),dot(v,U),dot(v,d)]};
   const N=.05,poly=(ps,fill)=>{
     const v=ps.map(cv),o=[];
@@ -508,7 +546,7 @@ function render(edges){
   }
   if(cur.scale!==1)n.push(`縮尺を${cur.scale.toFixed(3)}倍に調整中。`);
   $('note').textContent=n.join(' ');
-  $('measure').hidden=!!cur.edit||!cur.taps;$('dotsRow').hidden=$('again').hidden=!cur.taps;$('reset').textContent=cur.taps?'測定結果に戻す':'最初の形に戻す';$('back').textContent=cur.demo?'練習を終える':'間取りに置く';$('reset').disabled=!cur.edit;$('undoE').disabled=!past.length;
+  const ms=cur.taps||cur.size;$('measure').hidden=!!cur.edit||!ms;$('dotsRow').hidden=!cur.taps;$('again').hidden=!ms;$('reset').textContent=ms?'測定結果に戻す':'最初の形に戻す';$('back').textContent=cur.demo?'練習を終える':'間取りに置く';$('reset').disabled=!cur.edit;$('undoE').disabled=!past.length;
   drawTool();
   $('unfit').hidden=cur.scale===1;
   if(edges)drawEdges();judge();
@@ -618,7 +656,7 @@ $('delN').onclick=()=>{if(!sel)return;const L=res.L,n=L.length,i=sel.i;
   const c=[(i+n-2)%n,(i+2)%n].sort((a,b)=>Math.abs(L[a].v-L[i].v)-Math.abs(L[b].v-L[i].v));
   tryEdit(c.map(j=>{const m=copy(L);m[i].v=L[j].v;return m}),'この壁はなくせません。隣の壁を選んでください。',null)};
 $('undoE').onclick=()=>{if(!past.length)return;Object.assign(cur,past.pop());lastS=null;$('snap').checked=cur.snap;sel=null;render(true);save()};
-$('reset').onclick=()=>{past.push(mem());const f=()=>{cur.edit=null};cur.taps&&cur.edit.wall!==cur.snap?keepPlace(f):f();sel=null;render(true);save()};
+$('reset').onclick=()=>{past.push(mem());const f=()=>{cur.edit=null};(cur.taps||cur.size)&&cur.edit.wall!==cur.snap?keepPlace(f):f();sel=null;render(true);save()};
 $('dots').onchange=()=>drawArt();
 const shown=()=>res.inner.length===4?[0,1]:res.inner.map((_,i)=>i);
 function drawEdges(){
@@ -909,7 +947,10 @@ $('pick').innerHTML=PICK.map(([n,w,h,t],i)=>`<button data-i="${i}">${n}${t?` ${t
 $('pick').onclick=e=>{const b=e.target.closest('button');if(!b)return;const [n,w,h]=PICK[b.dataset.i],G=M.G;snapHouse();
   const same=house.rooms.filter(r=>r.name.replace(/\d+$/,'')===n).length,r={id:Date.now(),name:/和室|洋室/.test(n)&&same?n+(same+1):n,date:new Date().toISOString(),floor,rot:0,snap:true,scale:1,real:{},edit:null,base:[{hz:true,v:0},{hz:false,v:w*G},{hz:true,v:h*G},{hz:false,v:0}]};
   place(r);house.rooms.push(r);hsel=r.id;hsub=null;hzoom=false;saveAll();drawHouse();$('hname').scrollIntoView({block:'start'})};
-$('measureNew').onclick=()=>{target=null;warn('');show('prep')};
+$('measureNew').onclick=()=>{target=null;openPrep()};
+function drawMode(){document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));$('howWh').hidden=$('howWh2').hidden=mode!=='wh';$('howCo').hidden=mode==='wh'}
+function openPrep(){$('prepT').textContent=target?`「${target.name}」を測り直す`:'カメラで測る';warn('');drawMode();show('prep')}
+$('modes').onclick=e=>{const m=e.target.dataset.m;if(m){mode=m;store.set('mode',m);drawMode()}};
 $('toHouse').onclick=()=>{drawHouse();show('house')};
 $('toHome').onclick=()=>{drawHist();show('home')};
 const CH=['LDK','DK','台所','居間','和室','洋室','寝室'];
@@ -928,14 +969,18 @@ function exportJson(){
     const r={id:op.id,type:op.type,name:OPS[op.type][0],floor:f,width:mm(g.w),center:pt(g.c),ends:[e(-1),e(1)],rooms:[a.r.id,o?o.r.id:null]};
     if(TURN[op.type]){const k=op.out?-1:1;r.opensTo=[g.n[0]*k+0,-g.n[1]*k+0];if(op.type!=='fold')r.hinge=e(op.flip?1:-1)}
     return r})});
-  return {format:'madori-sokutei',version:3,unit:'mm',basis:'wall-center',house:{id:house.id,name:house.name,date:house.date},rooms:all.map(({r,p})=>({id:r.id,name:r.name,type:kind(r.name)[1],floor:r.floor,corners:p.map(pt),areaM2:+Math.abs(M.area2(p)).toFixed(2),source:r.taps?'camera':'preset',edited:!!r.edit})),openings:ops};
+  return {format:'madori-sokutei',version:3,unit:'mm',basis:'wall-center',house:{id:house.id,name:house.name,date:house.date},rooms:all.map(({r,p})=>({id:r.id,name:r.name,type:kind(r.name)[1],floor:r.floor,corners:p.map(pt),areaM2:+Math.abs(M.area2(p)).toFixed(2),source:r.taps||r.size?'camera':'preset',edited:!!r.edit})),openings:ops};
 }
 
 $('start').onclick=start;$('practice').onclick=practice;
 $('shot').addEventListener('pointerdown',()=>downT=performance.now());
 $('shot').onclick=shot;
-$('undo').onclick=()=>{closing?closing=false:taps.pop();prompt()};
-$('done').onclick=()=>{if(closing)return finish(null);closing=true;prompt()};
+$('undo').onclick=()=>{if(mode==='wh'){step.pop();if(demo){demo.yaw=0;demo.pitch=-20}return prompt()}closing?closing=false:taps.pop();prompt()};
+const sheet=o=>{$('sheet').hidden=!o;$('bar').hidden=$('top').hidden=$('map').hidden=$('quit').hidden=o};
+$('typedX').onclick=()=>sheet(false);
+$('sheet').onsubmit=e=>{e.preventDefault();const v=+$('typed').value;if(!(v>=300&&v<=30000)){$('typedE').textContent='300〜30,000mmで入力してください。';return}$('typed').blur();sheet(false);addLen(v/1000)};
+$('done').onclick=()=>{if(mode==='wh'){$('typedL').textContent=AX[step.length]+'の長さ（壁から壁）';$('typed').value='';$('typedE').textContent='';sheet(true);$('typed').focus();return}
+  if(closing)return finish(null);closing=true;prompt()};
 $('quit').onclick=()=>{stop();show('prep')};
 $('name').oninput=e=>{cur.name=e.target.value||'部屋';drawArt();save()};
 $('snap').onchange=e=>{keepPlace(()=>cur.snap=e.target.checked);sel=null;render(true);save()};
@@ -944,7 +989,7 @@ $('tatami').onchange=e=>{const n=+e.target.value;if(!(n>0))return;const k=M.scal
 $('edges').oninput=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(+e.target.value>0)cur.real[i]=+e.target.value;else delete cur.real[i];judge();save()};
 $('fit').onclick=()=>{let a=0,b=0;shown().forEach(i=>{const v=+cur.real[i];if(v>0){a+=v/100;b+=res.innerLen[i]}});if(!a)return;keepPlace(()=>cur.scale*=a/b);render();save()};
 $('unfit').onclick=()=>{keepPlace(()=>cur.scale=1);$('tatami').value='';render();save()};
-$('again').onclick=()=>{if(cur.demo)return practice();target=cur;start().then(()=>{if(!live)show('prep')})};
+$('again').onclick=()=>{if(cur.demo)return practice();target=cur;openPrep()};
 $('back').onclick=()=>{if(cur.demo){cur=null;return show('prep')}hsel=cur.id;hsub=null;floor=cur.floor;drawHouse();show('house')};
 $('json').onclick=async()=>{
   const name=`madori-${new Date(house.date).toISOString().slice(0,10)}-${house.id}.json`,file=new File([JSON.stringify(exportJson(),null,1)],name,{type:'application/json'});
