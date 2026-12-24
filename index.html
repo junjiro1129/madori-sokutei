@@ -81,7 +81,7 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
 <body>
 <main id="home">
   <h1>間取り測定</h1>
-  <p class="sub">試作4：部屋を並べ、壁を動かして1軒分の間取りを作ります</p>
+  <p class="sub">試作5：部屋を並べ、ドアや窓を付けて1軒分の間取りを作ります</p>
   <label for="newName" class="sub">物件名</label>
   <input id="newName" type="text" maxlength="30" autocomplete="off">
   <button class="btn main" id="newHouse" style="margin-top:10px">新しい物件を始める</button>
@@ -99,8 +99,15 @@ details{margin:14px 0}summary{cursor:pointer;color:var(--act);min-height:36px}
     <div id="hwall" hidden>
       <div class="row" id="hlenRow"><label for="hlen" id="hlenLab"></label><span class="num"><input id="hlen" type="number" inputmode="numeric" min="50" max="30000"> mm</span></div>
       <div class="row"><label for="hlink">隣の部屋の壁も一緒に動かす</label><input id="hlink" type="checkbox"></div>
+      <button class="btn main" id="opAdd" style="margin-top:8px">ドア・窓を付ける</button>
+      <div class="pick" id="opPick" hidden></div>
       <div class="btns"><button class="btn" id="hadd"></button><button class="btn" id="hflat">凹凸をなくす</button></div>
     </div>
+  <div id="hop" hidden>
+    <div class="row" style="padding:4px 0;border:0"><label for="opW">幅</label><span class="num"><input id="opW" type="number" inputmode="numeric" min="300" max="6000"> mm</span></div>
+    <button class="btn" id="opTurn" style="margin-top:8px">開く向きを変える</button>
+    <div class="btns" style="margin-top:8px"><button class="btn" id="opWall">この壁を選ぶ</button><button class="btn" id="opDel">削除</button></div>
+  </div>
   </div>
   <div class="btns" style="margin:8px 0"><button class="btn" id="hundo">1つ戻す</button><button class="btn" id="hzoomB">部屋を拡大</button></div>
   <p id="harea" style="font-weight:600;margin:12px 0"></p>
@@ -418,8 +425,8 @@ function finish(close){
   if(demo)return openRoom({id:0,name:'練習の部屋',demo:true,...m});
   snapHouse();
   if(target){ // 測り直し：名前と置き場所は残す
-    const c=corner(target);Object.assign(target,m);const e=corner(target);
-    target.pos=[target.pos[0]+c[0]-e[0],target.pos[1]+c[1]-e[1]];cur=target;
+    const c=corner(target),old=shapeOf(target);Object.assign(target,m);const e=corner(target);
+    target.pos=[target.pos[0]+c[0]-e[0],target.pos[1]+c[1]-e[1]];target.ops=remapOps(target.ops,old,shapeOf(target));cur=target;
   }else{
     cur={id:Date.now(),name:'部屋'+(house.rooms.filter(r=>r.taps).length+1),floor,pos:[0,0],...m};
     place(cur);house.rooms.push(cur);
@@ -482,9 +489,12 @@ addEventListener('keydown',e=>{if(!live||!demo)return;const k={ArrowLeft:[1,0],A
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const letter=i=>String.fromCharCode(65+i);
 let res=null, sel=null, past=[], view=null;
-function openRoom(r){cur=r;sel=null;past=[];$('name').value=r.name;$('snap').checked=r.snap;$('tatami').value='';render(true);show('result')}
+let lastS=null;
+function openRoom(r){lastS=null;cur=r;sel=null;past=[];$('name').value=r.name;$('snap').checked=r.snap;$('tatami').value='';render(true);show('result')}
 function render(edges){
-  res=M.build(cur);drawPlan();
+  res=M.build(cur);
+  if(cur.pos){const n=shapeOf(cur);if(lastS)cur.ops=remapOps(cur.ops,lastS,n);lastS=n}
+  drawPlan();
   const jo=res.m2/(res.snapped?M.JO:1.62);
   $('area').textContent=`約${jo.toFixed(1)}畳　${res.m2.toFixed(2)}㎡`;
   const n=[];
@@ -548,7 +558,7 @@ function drawTool(t){
 const copy=L=>L.map(l=>({...l}));
 const valid=(L,base)=>M.simple(L)&&M.area2(M.verts(L))*M.area2(M.verts(base))>0; // 交差も裏返りもない
 const mkEdit=L=>({L,wall:res.snapped,off:res.off,rot:cur.rot||0});
-const mem=()=>({edit:cur.edit||null,pos:cur.pos,snap:cur.snap});
+const mem=()=>({edit:cur.edit||null,pos:cur.pos,snap:cur.snap,ops:JSON.parse(JSON.stringify(cur.ops||[]))});
 function commit(L,keep){ // L:新しい壁の並び
   const e=mkEdit(L);past.push(mem());if(past.length>50)past.shift();
   cur.edit=e;sel=keep||null;render();save();
@@ -607,7 +617,7 @@ $('addN').onclick=()=>{if(!sel)return;const i=sel.i,G=M.G,L=copy(res.L);
 $('delN').onclick=()=>{if(!sel)return;const L=res.L,n=L.length,i=sel.i;
   const c=[(i+n-2)%n,(i+2)%n].sort((a,b)=>Math.abs(L[a].v-L[i].v)-Math.abs(L[b].v-L[i].v));
   tryEdit(c.map(j=>{const m=copy(L);m[i].v=L[j].v;return m}),'この壁はなくせません。隣の壁を選んでください。',null)};
-$('undoE').onclick=()=>{if(!past.length)return;Object.assign(cur,past.pop());$('snap').checked=cur.snap;sel=null;render(true);save()};
+$('undoE').onclick=()=>{if(!past.length)return;Object.assign(cur,past.pop());lastS=null;$('snap').checked=cur.snap;sel=null;render(true);save()};
 $('reset').onclick=()=>{past.push(mem());const f=()=>{cur.edit=null};cur.taps&&cur.edit.wall!==cur.snap?keepPlace(f):f();sel=null;render(true);save()};
 $('dots').onchange=()=>drawArt();
 const shown=()=>res.inner.length===4?[0,1]:res.inner.map((_,i)=>i);
@@ -657,6 +667,7 @@ function drawHouse(){
   hartDraw(s,g);
   const area=a=>Math.abs(M.area2(a.p));
   $('hhit').innerHTML=s.slice().sort((a,b)=>area(b)-area(a)).map(a=>`<polygon class="h" data-id="${a.r.id}" points="${a.p.map(q=>HP(q).join()).join(' ')}" fill="#000" fill-opacity="0" stroke="#000" stroke-opacity="0" stroke-width="6" pointer-events="all"/>`).join('')+(on?wallHits(on):'');
+  const sx=curOp();if(sx){const [x,y]=HP(sx.g.c),h=Math.max(22,sx.g.w*hv.k/2),u=sx.g.u;$('hhit').innerHTML+=`<line class="h" data-t="o" x1="${x-u[0]*h}" y1="${y+u[1]*h}" x2="${x+u[0]*h}" y2="${y-u[1]*h}" stroke="#000" stroke-opacity="0" stroke-width="40" pointer-events="stroke"/>`}
   $('hzoomB').disabled=!on;$('hzoomB').textContent=hzoom?'全体を表示':'部屋を拡大';
   document.querySelectorAll('#floors button').forEach(e=>e.setAttribute('aria-pressed',+e.dataset.f===floor));
   $('hundo').disabled=!hpast.length;houseTool();
@@ -681,6 +692,8 @@ function hartDraw(s,g){
   const c=M.cells(s.map(a=>a.p)).filter(q=>q.n>1);overlap=c.length>0;
   c.forEach(q=>{const [x,y]=HP([q.x0,q.y1]);o+=`<rect x="${x}" y="${y}" width="${(q.x1-q.x0)*hv.k}" height="${(q.y1-q.y0)*hv.k}" fill="#d5432b" fill-opacity=".45"/>`});
   const on=s.find(a=>a.r.id===hsel);if(on)o+=`<polygon points="${pts(on.p)}" fill="none" stroke="#2f86c0" stroke-width="${hsub?3:5}"/>`;
+  if(on&&hsub&&hsub.t==='w'&&hsub.i<on.p.length){const c=HP(on.p[hsub.i]),e=HP(on.p[(hsub.i+1)%on.p.length]);o+=`<line x1="${c[0]}" y1="${c[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#2f86c0" stroke-width="9"/>`}
+  allOps(s).forEach(x=>o+=opSvg(x,hsub&&hsub.t==='o'&&hsub.id===x.op.id));
   s.forEach(a=>{
     const m=M.mainRect(a.p),w=(m.x1-m.x0)*hv.k-7,h=(m.y1-m.y0)*hv.k-7,[x,y]=HP([(m.x0+m.x1)/2,(m.y0+m.y1)/2]),n=a.r.name,jo=/room|japanese/.test(kind(n)[1])?`${(Math.abs(M.area2(a.p))/M.JO).toFixed(1)}畳`:'';
     const len=[...n].reduce((t,c)=>t+(c.charCodeAt(0)<256?.62:1),0)||1,turn=h>w*1.3&&w/len<11,W=turn?h:w,H=turn?w:h,f=Math.min(14,W/len,H*.8);
@@ -689,7 +702,6 @@ function hartDraw(s,g){
   });
   if(on){ // 選んだ部屋の寸法と角
     const q=on.p.map(HP),n=q.length,sg=M.area2(on.p)>0?1:-1,len=M.lens(on.p);
-    if(hsub&&hsub.t==='w'&&hsub.i<n){const c=q[hsub.i],e=q[(hsub.i+1)%n];o+=`<line x1="${c[0]}" y1="${c[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#2f86c0" stroke-width="9"/>`}
     q.forEach((c,i)=>{const e=q[(i+1)%n],l=Math.hypot(e[0]-c[0],e[1]-c[1]);if(l<26)return;
       const ux=(e[0]-c[0])/l,uy=(e[1]-c[1])/l,x=(c[0]+e[0])/2-uy*sg*13,y=(c[1]+e[1])/2+ux*sg*13;
       o+=`<text x="${x}" y="${y}" ${Math.abs(uy)>.5?`transform="rotate(-90 ${x} ${y})"`:''} text-anchor="middle" dominant-baseline="central" font-size="${l<44?10:12}" font-weight="600" fill="#17507a" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${Math.round(len[i]*1000).toLocaleString()}</text>`});
@@ -699,15 +711,82 @@ function hartDraw(s,g){
 }
 const picked=()=>house.rooms.find(r=>r.id===hsel);
 function houseTool(msg){
-  const r=picked(),w=r&&hsub&&hsub.t==='w';$('hacts').hidden=!r||!!hsub;$('hwall').hidden=!r||!hsub;
-  $('hhint').textContent=msg||(overlap?'赤い部分で部屋が重なっています。':'')+(!r?(house.rooms.some(q=>q.floor===floor)?'部屋をタップして選ぶと、壁や角を動かせます。':'下のボタンから部屋を追加してください。'):w?'青い壁を指で動かすか、長さを入れます。':hsub?'角を指で動かせます。':'壁・角を動かすと大きさ、中央を動かすと場所が変わります。');
+  const r=picked(),w=r&&hsub&&hsub.t==='w',x=r?curOp():null;$('hacts').hidden=!r||!!hsub;$('hwall').hidden=!r||!hsub||!!x;$('hop').hidden=!x;$('opPick').hidden=true;$('opAdd').hidden=!w;
+  $('hhint').textContent=msg||(overlap?'赤い部分で部屋が重なっています。':'')+(!r?(house.rooms.some(q=>q.floor===floor)?'部屋をタップして選ぶと、壁や角を動かせます。':'下のボタンから部屋を追加してください。'):x?`${OPS[x.op.type][0]}を選択中。壁に沿って指で動かせます。`:w?'青い壁を指で動かすか、長さを入れます。':hsub?'角を指で動かせます。':'壁・角を動かすと大きさ、中央を動かすと場所が変わります。');
   $('hfloor').textContent=`${floor%3+1}階へ移す`;
   if(!r)return;
+  if(x){$('opW').value=Math.round(x.g.w*1000);$('opTurn').hidden=!TURN[x.op.type];return}
   if(document.activeElement!==$('rname'))$('rname').value=r.name;
   $('hlenRow').hidden=$('hflat').hidden=!w;$('hadd').textContent=w?'凹凸を付ける':'角を欠く';
   if(w){const a=shapeOf(r);$('hlenLab').textContent=r.name+'の壁の長さ';$('hlen').value=Math.round(M.lens(a.p)[hsub.i]*1000);$('hflat').disabled=a.L.length<=4}
 }
 const redraw=()=>hartDraw(onFloor(floor),floor>1?onFloor(floor-1):[]);
+/* ===== ドア・窓 =====
+   op: {id,type,w:幅m,i:壁番号,s:壁の始点から中心までm,flip:吊元を逆に,out:1なら部屋の外側へ開く} */
+const OPS={door:['片開きドア',.78],slide:['引き戸',.78],double:['引き違い戸',1.82],fold:['折れ戸',1.82],entrance:['玄関ドア',.91],terrace:['掃き出し窓',1.82],window:['腰窓',1.82],small:['小窓',.6],open:['開口',.91]};
+const TURN={door:4,entrance:4,slide:4,fold:2};
+const clamp=(v,a,b)=>a>b?(a+b)/2:Math.max(a,Math.min(b,v));
+function opGeo(a,op){
+  const n=a.p.length,i=op.i%n,p=a.p[i],q=a.p[(i+1)%n],len=Math.hypot(q[0]-p[0],q[1]-p[1])||.001,u=[(q[0]-p[0])/len,(q[1]-p[1])/len],w=Math.min(op.w,Math.max(.2,len-.1)),s=clamp(op.s,w/2+.05,len-w/2-.05),f=facing(a,i).side,hz=a.L[i].hz;
+  return {i,len,u,w,s,hz,v:a.L[i].v,c:[p[0]+u[0]*s,p[1]+u[1]*s],n:hz?[0,f]:[f,0]};
+}
+function remapOps(ops,a,b){ // 形が a→b に変わったとき、同じ場所に付け直す
+  return (ops||[]).map(op=>{
+    const g=opGeo(a,op),t=g.hz?0:1,n=b.p.length;let i=g.i;
+    if(n!==a.p.length){let best=1e9;b.L.forEach((l,j)=>{
+      if(l.hz!==g.hz)return;const p=b.p[j][t],q=b.p[(j+1)%n][t];
+      const z=Math.abs(l.v-g.v)+Math.max(0,Math.min(p,q)-g.c[t],g.c[t]-Math.max(p,q))+(Math.sign(q-p)===Math.sign(g.u[t])?0:50);if(z<best-1e-6){best=z;i=j}})}
+    const o={...op,i,s:(g.c[t]-b.p[i][t])*Math.sign(b.p[(i+1)%n][t]-b.p[i][t])};o.s=opGeo(b,o).s;return o;
+  });
+}
+const allOps=s=>s.flatMap(a=>(a.ops||a.r.ops||[]).map(op=>({a,op,g:opGeo(a,op)})));
+function opsOn(a,i,s){ // 部屋 a の壁 i にあるドア・窓（隣の部屋が持つものも含む）
+  const f=facing(a,i),l=a.L[i];
+  return allOps(s).filter(x=>x.a.r===a.r?x.g.i===i:x.g.hz===l.hz&&Math.abs(x.g.v-l.v)<.02&&x.g.c[l.hz?0:1]>f.lo&&x.g.c[l.hz?0:1]<f.hi);
+}
+function opSvg(x,on){
+  const {op,g}=x,k=hv.k,W=g.w*k/2,dir=op.flip?-1:1,N=op.out?-1:1,col=on?'#1f78b4':'#1c2b3a';
+  const P=(t,y)=>{const [a,b]=HP(g.c);return `${(a+g.u[0]*t*dir+g.n[0]*y*N).toFixed(1)} ${(b-g.u[1]*t*dir-g.n[1]*y*N).toFixed(1)}`};
+  const ln=(a,b,w=1.5,e='')=>`<path d="M${a}L${b}" stroke-width="${w}" ${e}/>`,box=h=>`<path d="M${P(-W,-h)}L${P(W,-h)}L${P(W,h)}L${P(-W,h)}Z" fill="#fff" stroke-width="1.3"/>`;
+  let o=ln(P(-W,0),P(W,0),7,'stroke="#fff"');
+  const jamb=ln(P(-W,-3.5),P(-W,3.5))+ln(P(W,-3.5),P(W,3.5)),two=h=>ln(P(-W,-h),P(W*.08,-h),1.8)+ln(P(-W*.08,h),P(W,h),1.8);
+  if(op.type==='door'||op.type==='entrance'){
+    const [ax,ay]=P(-W,2*W).split(' ').map(Number),[bx,by]=P(W,0).split(' ').map(Number),[cx,cy]=P(-W,0).split(' ').map(Number),sw=(ax-cx)*(by-cy)-(ay-cy)*(bx-cx)>0?1:0;
+    o+=jamb+ln(P(-W,0),P(-W,2*W),op.type==='entrance'?3.2:2)+`<path d="M${ax} ${ay}A${2*W} ${2*W} 0 0 ${sw} ${bx} ${by}" stroke-width="1"/>`;
+  }else if(op.type==='slide')o+=jamb+ln(P(-W*1.9,4.5),P(0,4.5),2.2)+ln(P(0,4.5),P(W,4.5),1,'stroke-dasharray="3 3"');
+  else if(op.type==='double')o+=jamb+two(1.8);
+  else if(op.type==='fold'){const q=W*.3,h=Math.max(6,W*.42);o+=jamb+`<path d="M${P(-W,0)}L${P(-W+q,h)}L${P(-W+2*q,0)}M${P(W,0)}L${P(W-q,h)}L${P(W-2*q,0)}" stroke-width="1.6"/>`}
+  else if(op.type==='terrace')o+=box(4)+two(1.6);
+  else if(op.type==='window')o+=box(3.5)+ln(P(-W,0),P(W,0),1.2);
+  else if(op.type==='small')o+=box(3.5);
+  else o+=jamb+ln(P(-W,-2.5),P(W,-2.5),.8,'stroke-dasharray="3 3"')+ln(P(-W,2.5),P(W,2.5),.8,'stroke-dasharray="3 3"');
+  return `<g fill="none" stroke="${col}">${o}</g>`;
+}
+const curOp=()=>hsub&&hsub.t==='o'?allOps(onFloor(floor)).find(x=>x.op.id===hsub.id):null;
+function hitOp(e){ // 選択中の部屋に面したドア・窓をタップしたか
+  const r=picked();if(!r)return null;
+  const s=onFloor(floor),a=s.find(q=>q.r===r),b=$('hplan').getBoundingClientRect(),f=360/b.width,x=(e.clientX-b.left)*f,y=(e.clientY-b.top)*f;let best=null,bd=1e9;
+  a.L.forEach((_,i)=>opsOn(a,i,s).forEach(o=>{const [cx,cy]=HP(o.g.c),al=Math.abs((x-cx)*o.g.u[0]-(y-cy)*o.g.u[1]),pe=Math.abs((x-cx)*o.g.u[1]+(y-cy)*o.g.u[0]);if(al<=o.g.w*hv.k/2+4&&pe<=16&&al+pe<bd){bd=al+pe;best=o}}));
+  return best;
+}
+$('opPick').innerHTML=Object.entries(OPS).map(([k,[n,w]])=>`<button data-k="${k}">${n}<small>${Math.round(w*1000).toLocaleString()}</small></button>`).join('');
+$('opAdd').onclick=()=>{$('opPick').hidden=!$('opPick').hidden};
+$('opPick').onclick=e=>{
+  const b=e.target.closest('button'),r=picked();if(!b||!r||!hsub||hsub.t!=='w')return;
+  const type=b.dataset.k,s=onFloor(floor),a=s.find(q=>q.r===r),i=hsub.i,t=a.L[i].hz?0:1,p=a.p[i][t],q=a.p[(i+1)%a.p.length][t],len=Math.abs(q-p),sg=Math.sign(q-p);
+  // 空いている一番広い所の中央に付ける
+  const used=opsOn(a,i,s).map(o=>[(o.g.c[t]-p)*sg-o.g.w/2,(o.g.c[t]-p)*sg+o.g.w/2]).sort((x,y)=>x[0]-y[0]);let at=.05,gap=[0,0];
+  used.concat([[len-.05,len]]).forEach(([x,y])=>{if(x-at>gap[1]-gap[0])gap=[at,x];at=Math.max(at,y)});
+  const room=gap[1]-gap[0];if(room<.3)return houseTool('この壁には空きがありません。');
+  const op={id:Date.now(),type,w:Math.min(OPS[type][1],Math.floor(room*100+1e-6)/100),i,s:(gap[0]+gap[1])/2,flip:false,out:type==='entrance'||type==='fold'&&kind(r.name)[1]==='storage'||type==='door'&&/water|storage/.test(kind(r.name)[1])?1:0};
+  snapHouse();(r.ops=r.ops||[]).push(op);hsub={t:'o',id:op.id};saveAll();drawHouse();
+};
+function editOp(fn){const x=curOp();if(!x)return;snapHouse();fn(x.op,x);saveAll();drawHouse()}
+$('opW').onchange=e=>{const mm=+e.target.value,x=curOp();if(!x)return;if(!(mm>=300&&mm<=6000))return houseTool('幅は300〜6,000mmで入力してください。');
+  const over=mm/1000>x.g.len-.1+1e-6;editOp(o=>{o.w=Math.min(mm/1000,Math.max(.3,x.g.len-.1))});if(over)houseTool('壁に収まる幅に縮めました。')};
+$('opTurn').onclick=()=>editOp(o=>{if(TURN[o.type]===2)o.out=1-(o.out||0);else{if(o.flip)o.out=1-(o.out||0);o.flip=!o.flip}});
+$('opDel').onclick=()=>{const x=curOp();if(!x)return;snapHouse();x.a.r.ops=x.a.r.ops.filter(o=>o!==x.op);hsub=null;saveAll();drawHouse()};
+$('opWall').onclick=()=>{const x=curOp(),r=picked();if(!x||!r)return;const s=onFloor(floor),a=s.find(q=>q.r===r),i=a.L.findIndex((_,j)=>opsOn(a,j,s).some(o=>o.op===x.op));hsub=i<0?null:{t:'w',i};drawHouse()};
 /* 壁の移動。隣の部屋の壁が、動かす壁の範囲に収まって接していれば一緒に動かす */
 function facing(a,i){ // 壁の範囲と、部屋がどちら側にあるか
   const n=a.p.length,t=a.L[i].hz?0:1,u=a.p[i][t],v=a.p[(i+1)%n][t];
@@ -725,10 +804,11 @@ function shift(a,moves,all){ // moves:[壁番号,移動量]。できないとき
   return m;
 }
 const setL=(o,L)=>{o.r.edit={L,wall:o.b.snapped,off:o.b.off,rot:o.r.rot||0}};
-function applyShift(m){m.forEach((L,o)=>setL(o,M.tidy(L)))}
+const change=(o,L)=>{setL(o,L);o.r.ops=remapOps(o.r.ops,o,shapeOf(o.r))};
+function applyShift(m){m.forEach((L,o)=>change(o,M.tidy(L)))}
 function tryHouse(list,msg){ // 選んだ部屋だけの形の変更
   const a=shapeOf(picked());
-  for(const L0 of list){const L=M.tidy(L0);if(valid(L,a.b.L)){snapHouse();setL(a,L);hsub=null;saveAll();return drawHouse()}}
+  for(const L0 of list){const L=M.tidy(L0);if(valid(L,a.b.L)){snapHouse();change(a,L);hsub=null;saveAll();return drawHouse()}}
   houseTool(msg);
 }
 $('hlink').checked=store.get('link',true);$('hlink').onchange=e=>store.set('link',e.target.checked);
@@ -750,9 +830,9 @@ let hg=null;
 $('hplan').addEventListener('touchstart',e=>{if(e.target.closest('.h'))e.preventDefault()},{passive:false});
 $('hplan').addEventListener('pointerdown',e=>{
   if(hg)return;const h=e.target.closest('.h');
-  if(!h){if(hsel){hsel=null;hsub=null;hzoom=false;drawHouse()}return}
-  ['hname','rname','hlen'].forEach(i=>{if(document.activeElement===$(i))$(i).blur()});
-  const t=h.dataset.t,r=t?picked():house.rooms.find(q=>q.id===+h.dataset.id),fresh=hsel!==r.id;hsel=r.id;hsub=t?{t,i:+h.dataset.i}:null;
+  if(!h){const x=hitOp(e);if(x){hsub={t:'o',id:x.op.id};return drawHouse()}if(hsel){hsel=null;hsub=null;hzoom=false;drawHouse()}return}
+  ['hname','rname','hlen','opW'].forEach(i=>{if(document.activeElement===$(i))$(i).blur()});
+  const t=h.dataset.t,r=t?picked():house.rooms.find(q=>q.id===+h.dataset.id),fresh=hsel!==r.id;hsel=r.id;hsub=t==='o'?hsub:t?{t,i:+h.dataset.i}:null;
   const s=onFloor(floor),g=floor>1?onFloor(floor-1):[];
   hg={id:e.pointerId,f:360/$('hplan').getBoundingClientRect().width/hv.k,cx:e.clientX,cy:e.clientY,r,pos:r.pos,me:s.find(a=>a.r===r),s,g,t,i:+h.dataset.i,fresh,d:[0,0],moved:false,before:JSON.stringify(house.rooms)};
   try{$('hplan').setPointerCapture(e.pointerId)}catch(_){}
@@ -762,6 +842,7 @@ $('hplan').addEventListener('pointermove',e=>{
   const g=hg;if(!g||e.pointerId!==g.id)return;
   if(!g.moved&&Math.hypot(e.clientX-g.cx,e.clientY-g.cy)<6)return;
   g.moved=true;const d=[(e.clientX-g.cx)*g.f,-(e.clientY-g.cy)*g.f];
+  if(g.t==='o')return dragOp(g,d);
   if(g.t)return dragWall(g,d);
   const o=g.s.concat(g.g).filter(a=>a.r!==g.r);
   const m=d.map((v,ax)=>{
@@ -778,6 +859,13 @@ function widen(s,g){
   const b=bounds((hzoom?s:s.concat(g.g)).map(a=>a.p)),[x0,y1]=HP(b),[x1,y0]=HP([b[2],b[3]]),l=Math.min(0,x0-12),t=Math.min(0,y0-12),z=Math.max(360-l,360-t,x1+12-l,y1+12-t);
   $('hplan').setAttribute('viewBox',`${l} ${t} ${z} ${z}`);
 }
+function dragOp(g,d){
+  if(!g.x){g.x=allOps(g.s).find(x=>x.op.id===hsub.id);if(!g.x)return;g.s0=g.x.g.s}
+  const {op,g:q}=g.x,lo=q.w/2+.05,hi=q.len-lo,want=g.s0+d[0]*q.u[0]+d[1]*q.u[1];let v=Math.round(want/.05)*.05;
+  [q.len/2,lo,hi].forEach(z=>{if(Math.abs(z-want)<.06)v=z}); // 壁の中央と両端に吸い付く
+  op.s=clamp(v,lo,hi);g.op=true;hartDraw(g.s,g.g);
+  $('hhint').textContent=`壁の端から ${Math.round((op.s-q.w/2)*1000).toLocaleString()}mm／${Math.round((q.len-op.s-q.w/2)*1000).toLocaleString()}mm`;
+}
 function dragWall(g,d){
   const n=g.me.L.length,ids=g.t==='w'?[g.i]:[(g.i+n-1)%n,g.i],step=g.r.snap?M.G:.05;
   const link=ids.map(i=>$('hlink').checked?neighbors(g.me,i,g.s):[]);
@@ -789,14 +877,16 @@ function dragWall(g,d){
     const old=g.d[k];g.d[k]=to-l.v;if(!shift(g.me,ids.map((x,y)=>[x,g.d[y]]),g.s))g.d[k]=old;
   });
   g.m=shift(g.me,ids.map((x,y)=>[x,g.d[y]]),g.s);
-  const s=g.s.map(o=>{if(!g.m.has(o))return o;const L=o.L.map((l,j)=>({hz:l.hz,v:l.v+g.m.get(o)[j].v-o.b.L[j].v}));return {...o,L,p:M.verts(L)}});
+  const s=g.s.map(o=>{if(!g.m.has(o))return o;const L=o.L.map((l,j)=>({hz:l.hz,v:l.v+g.m.get(o)[j].v-o.b.L[j].v})),z={...o,L,p:M.verts(L)};z.ops=remapOps(o.r.ops,o,z);return z});
   hartDraw(s,g.g);widen(s,g);
   const me=s.find(a=>a.r===g.r),e=M.lens(me.p),show=g.t==='w'?[(g.i+n-1)%n,(g.i+1)%n]:ids;
   $('hhint').textContent=(overlap?'赤い部分で部屋が重なっています。':'')+[...new Set(show.map(i=>Math.round(e[i]*1000)))].map(v=>v.toLocaleString()+'mm').join('　');
 }
 function hdrop(e){
   const g=hg;if(!g||e.pointerId!==g.id)return;hg=null;
-  if(g.t){if(g.m&&g.m.size){applyShift(g.m);if(shapeOf(g.r).L.length!==g.me.L.length)hsub=null;hpast.push(g.before);saveAll()}}
+  if(!g.moved&&!g.fresh&&g.t!=='c'&&g.t!=='o'){const x=hitOp(e);if(x){hsub={t:'o',id:x.op.id};return drawHouse()}}
+  if(g.t==='o'){if(g.op){hpast.push(g.before);saveAll()}}
+  else if(g.t){if(g.m&&g.m.size){applyShift(g.m);if(shapeOf(g.r).L.length!==g.me.L.length)hsub=null;hpast.push(g.before);saveAll()}}
   else if(!g.moved){const b=bounds([g.me.p]);if(g.fresh&&Math.min(b[2]-b[0],b[3]-b[1])*hv.k<75)hzoom=true} // 小さい部屋は拡大
   else if((g.r.pos[0]!==g.pos[0]||g.r.pos[1]!==g.pos[1])){hpast.push(g.before);saveAll()}
   drawHouse();
@@ -809,7 +899,11 @@ $('hrot').onclick=()=>{const r=picked();if(!r)return;snapHouse();
   const a=bounds([shapeOf(r).p]);r.rot=((r.rot||0)+3)%4;const b=bounds([shapeOf(r).p]); // 右回り。左上の角を保つ
   r.pos=[r.pos[0]+a[0]-b[0],r.pos[1]+a[3]-b[3]];saveAll();drawHouse()};
 $('hfloor').onclick=()=>{const r=picked();if(!r)return;snapHouse();r.floor=floor%3+1;floor=r.floor;saveAll();drawHouse()};
-$('hdel').onclick=()=>{const r=picked();if(!r)return;snapHouse();house.rooms=house.rooms.filter(q=>q!==r);hsel=null;saveAll();drawHouse();$('hhint').textContent=`「${r.name}」を削除しました。「1つ戻す」で戻せます。`};
+$('hdel').onclick=()=>{const r=picked();if(!r)return;snapHouse();
+  const s=onFloor(floor),me=s.find(a=>a.r===r);
+  allOps([me]).forEach(({op,g})=>{const t=g.hz?0:1;s.some(o=>o!==me&&o.L.some((l,j)=>{const f=facing(o,j);if(l.hz!==g.hz||Math.abs(l.v-g.v)>.02||g.c[t]<f.lo||g.c[t]>f.hi||f.side===facing(me,g.i).side)return false;
+    (o.r.ops=o.r.ops||[]).push({...op,i:j,s:Math.abs(g.c[t]-o.p[j][t]),flip:!op.flip,out:1-(op.out||0)});return true}))});
+  house.rooms=house.rooms.filter(q=>q!==r);hsel=null;saveAll();drawHouse();$('hhint').textContent=`「${r.name}」を削除しました。「1つ戻す」で戻せます。`};
 $('hname').oninput=e=>{house.name=e.target.value||'名称未設定';saveAll()};
 $('pick').innerHTML=PICK.map(([n,w,h,t],i)=>`<button data-i="${i}">${n}${t?` ${t}`:''}<small>${(w*455).toLocaleString()}×${(h*455).toLocaleString()}</small></button>`).join('');
 $('pick').onclick=e=>{const b=e.target.closest('button');if(!b)return;const [n,w,h]=PICK[b.dataset.i],G=M.G;snapHouse();
@@ -829,7 +923,12 @@ $('newHouse').onclick=()=>{const d=new Date(),h={id:Date.now(),name:$('newName')
 function exportJson(){
   const all=house.rooms.map(shapeOf),b=all.length?bounds(all.map(a=>a.p)):[0,0,0,0],mm=v=>Math.round(v*1000)+0;
   // 全階共通の左上原点・y下向き・mm・壁芯
-  return {format:'madori-sokutei',version:2,unit:'mm',basis:'wall-center',house:{id:house.id,name:house.name,date:house.date},rooms:all.map(({r,p})=>({id:r.id,name:r.name,type:kind(r.name)[1],floor:r.floor,corners:p.map(q=>[mm(q[0]-b[0]),mm(b[3]-q[1])]),areaM2:+Math.abs(M.area2(p)).toFixed(2),source:r.taps?'camera':'preset',edited:!!r.edit,openings:[]}))};
+  const pt=q=>[mm(q[0]-b[0]),mm(b[3]-q[1])],ops=[1,2,3].flatMap(f=>{const s=all.filter(a=>a.r.floor===f);return allOps(s).map(({a,op,g})=>{
+    const e=k=>pt([g.c[0]+g.u[0]*g.w/2*k,g.c[1]+g.u[1]*g.w/2*k]),t=g.hz?0:1,me=facing(a,g.i).side,o=s.find(o=>o!==a&&o.L.some((l,j)=>{const z=facing(o,j);return l.hz===g.hz&&Math.abs(l.v-g.v)<.02&&z.side!==me&&g.c[t]>z.lo&&g.c[t]<z.hi}));
+    const r={id:op.id,type:op.type,name:OPS[op.type][0],floor:f,width:mm(g.w),center:pt(g.c),ends:[e(-1),e(1)],rooms:[a.r.id,o?o.r.id:null]};
+    if(TURN[op.type]){const k=op.out?-1:1;r.opensTo=[g.n[0]*k+0,-g.n[1]*k+0];if(op.type!=='fold')r.hinge=e(op.flip?1:-1)}
+    return r})});
+  return {format:'madori-sokutei',version:3,unit:'mm',basis:'wall-center',house:{id:house.id,name:house.name,date:house.date},rooms:all.map(({r,p})=>({id:r.id,name:r.name,type:kind(r.name)[1],floor:r.floor,corners:p.map(pt),areaM2:+Math.abs(M.area2(p)).toFixed(2),source:r.taps?'camera':'preset',edited:!!r.edit})),openings:ops};
 }
 
 $('start').onclick=start;$('practice').onclick=practice;
